@@ -56,12 +56,19 @@ enum Answer {
 /// A handler built with the non-IR caps the daemon falls back to, and a
 /// probe that answers `script[n]` on its n-th call (the last entry repeats).
 fn handler(script: &[Answer], calls: Arc<AtomicUsize>) -> Handler<MockCamera, MockFaceEngine> {
+    handler_with(config(), script, calls)
+}
+
+fn handler_with(
+    config: Config,
+    script: &[Answer],
+    calls: Arc<AtomicUsize>,
+) -> Handler<MockCamera, MockFaceEngine> {
     let emb = fixtures::known_embedding(1);
     let store = FaceStore::open_memory().unwrap();
     store
         .add_model("alice", "front", &emb, "test-embedder")
         .unwrap();
-    let config = config();
     let rate_limiter = RateLimiter::new(
         config.security.rate_limit.max_attempts,
         config.security.rate_limit.window_secs,
@@ -173,4 +180,75 @@ fn an_attempt_an_earlier_gate_refuses_never_touches_the_device() {
     assert!(!ir_refused(&response), "got {response:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert!(!handler.device_caps.is_ir);
+}
+
+/// The journal, captured: a `tracing` writer into a shared buffer.
+#[derive(Clone)]
+struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
+    type Writer = Capture;
+    fn make_writer(&'a self) -> Capture {
+        self.clone()
+    }
+}
+
+/// While the probe is armed, a refused attempt still runs the gates once:
+/// it is logged once and audited once. An RGB camera under `require_ir`
+/// never answers IR, so the probe stays armed for the daemon's lifetime.
+#[test]
+fn a_refused_attempt_is_logged_and_audited_once_while_the_probe_is_armed() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    // A dedicated directory: write_audit_entry chmods the log's parent.
+    let dir = std::env::temp_dir().join(format!(
+        "facelock-late-camera-audit-{}-{unique}",
+        std::process::id()
+    ));
+    let log_path = dir.join("audit.jsonl");
+    let mut config = config();
+    config.audit.enabled = true;
+    config.audit.path = log_path.display().to_string();
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut handler = handler_with(config, &[Answer::NotIr], Arc::clone(&calls));
+    let capture = Capture(Arc::new(std::sync::Mutex::new(Vec::new())));
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(capture.clone())
+        .with_ansi(false)
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        for _ in 0..2 {
+            let response = authenticate(&mut handler, "alice");
+            assert!(ir_refused(&response), "got {response:?}");
+        }
+        // An enrollment-gate refusal is audited once too, without the probe.
+        authenticate(&mut handler, "bob");
+    });
+
+    let journal = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(
+        journal
+            .matches("IR camera required but device is not IR")
+            .count(),
+        2,
+        "one refusal line per attempt:\n{journal}"
+    );
+
+    let log = std::fs::read_to_string(&log_path).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(log.lines().count(), 3, "one entry per attempt:\n{log}");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }

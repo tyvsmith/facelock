@@ -1129,39 +1129,41 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
         intent: AuthIntent,
         context: PreCheckContext,
     ) -> Option<DaemonResponse> {
-        // A pending probe runs only when the IR gate is the one refusing:
-        // every earlier gate (disabled, SSH, lid, enrollment, rate limit)
-        // has passed, so a request they turn away never touches the device.
-        // This first pass is unaudited; the audited pass below makes the
-        // decision, with the probed caps when the device now answers IR.
-        if self.device_probe.is_some()
-            && matches!(
-                auth::pre_check_with_context(
-                    &self.config,
-                    &self.store,
-                    user,
-                    &self.rate_limiter,
-                    &self.device_caps,
-                    context,
-                ),
-                Some(AuthOutcome::Error {
-                    kind: ErrorKind::IrRequired,
-                    ..
-                })
-            )
-        {
-            self.retry_device_probe();
-        }
-        auth::pre_check_audited_with_context(
+        // The gates run once. A pending device probe runs only when the IR
+        // gate is the one refusing, so every earlier gate (disabled, SSH,
+        // lid, enrollment, rate limit) has passed and a request they turn
+        // away never touches the device. Only when the probe then reports an
+        // IR device do the gates run again, with its caps: once in the
+        // daemon's lifetime. Either way exactly one decision is audited.
+        let mut outcome = auth::pre_check_with_context(
             &self.config,
             &self.store,
             user,
             &self.rate_limiter,
             &self.device_caps,
-            intent.audit_source(),
             context,
-        )
-        .map(Into::into)
+        );
+        if matches!(
+            outcome,
+            Some(AuthOutcome::Error {
+                kind: ErrorKind::IrRequired,
+                ..
+            })
+        ) && self.retry_device_probe()
+        {
+            outcome = auth::pre_check_with_context(
+                &self.config,
+                &self.store,
+                user,
+                &self.rate_limiter,
+                &self.device_caps,
+                context,
+            );
+        }
+        if let Some(rejection) = &outcome {
+            auth::audit_pre_check_rejection(&self.config, user, intent.audit_source(), rejection);
+        }
+        outcome.map(Into::into)
     }
 
     /// Continue an authentication whose camera-independent gates have
