@@ -23,11 +23,12 @@ use facelock_camera::{
 };
 use facelock_core::config::Config;
 use facelock_core::notify::NotifierFactory;
+use facelock_daemon::handler::{DeviceProbe, ProbedDevice};
 use facelock_daemon::rate_limit::RateLimiter;
 use facelock_daemon::server::{ProductionHandler, ProductionRebuild};
 use facelock_face::FaceEngine;
 use facelock_store::FaceStore;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 /// Type alias for the camera factory closure.
 type CameraFactory = Box<dyn Fn(&Config) -> Result<Camera<'static>, String> + Send + Sync>;
@@ -199,7 +200,33 @@ fn build_handler_from(mut config: Config) -> Result<(ProductionHandler, u64), St
     let camera_factory: CameraFactory = Box::new(move |config: &Config| {
         Camera::open(&config.device, &QuirksDb::load()).map_err(|e| e.to_string())
     });
-    let handler = facelock_daemon::handler::Handler::new(
+    // With `require_ir` on, a device the startup interrogation did not
+    // classify IR is asked again whenever the IR gate refuses: a capture
+    // node that appears, or that a udev rule finishes setting up, a moment
+    // after the daemon starts would otherwise be refused until a restart.
+    // Same interrogation as above, on the same path.
+    let device_probe: Option<DeviceProbe> = (config.security.require_ir && !device_caps.is_ir)
+        .then(|| {
+            let path = device_path.clone();
+            Box::new(move || match validate_device(&path) {
+                Ok(info) => {
+                    let resolved = ResolvedCamera::interrogate(info, &QuirksDb::load());
+                    Some(ProbedDevice {
+                        name: resolved.info.name.clone(),
+                        warmup_frames_override: resolved
+                            .quirk
+                            .as_ref()
+                            .and_then(|q| q.warmup_frames),
+                        caps: resolved.caps,
+                    })
+                }
+                Err(e) => {
+                    debug!("device {path} still cannot be queried: {e}");
+                    None
+                }
+            }) as DeviceProbe
+        });
+    let mut handler = facelock_daemon::handler::Handler::new(
         config,
         engine,
         store,
@@ -208,6 +235,9 @@ fn build_handler_from(mut config: Config) -> Result<(ProductionHandler, u64), St
         Some(camera_factory),
         warmup_override,
     )?;
+    if let Some(probe) = device_probe {
+        handler = handler.with_device_probe(probe);
+    }
 
     Ok((handler, idle_timeout_secs))
 }

@@ -2045,7 +2045,10 @@ call instead (`AuthIntent` in `facelock_daemon::handler`).
 
 Both entry points run the same pre-flight gates — `security.disabled`,
 enrollment / `suppress_unknown`, the rate-limit check, and `require_ir` —
-via `facelock_daemon::auth::pre_check_audited*`. `TestAuthenticate` differs
+via `facelock_daemon::auth::pre_check_audited*`. In the daemon, when
+`require_ir` refuses a device the startup interrogation did not classify IR,
+the device is interrogated again first, and the gate passes if it now
+classifies IR (`docs/security.md` §1.A). `TestAuthenticate` differs
 in exactly two documented ways:
 
 1. **The `abort_if_ssh` / `abort_if_lid_closed` gates are skipped**

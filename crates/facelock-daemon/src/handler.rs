@@ -10,7 +10,7 @@ use image::codecs::jpeg::JpegEncoder;
 use tracing::{debug, info, warn};
 
 use crate::audit::AuditSource;
-use crate::auth::{self, AuthOutcome, CANCELLED_MESSAGE, PreCheckContext};
+use crate::auth::{self, AuthOutcome, CANCELLED_MESSAGE, ErrorKind, PreCheckContext};
 use crate::cancel::CancelToken;
 use crate::enroll::{self, EnrollOutcome};
 use crate::keyring::SealingKeys;
@@ -176,6 +176,22 @@ impl From<EnrollOutcome> for DaemonResponse {
 
 /// Type alias for the camera factory closure.
 type CameraFactory<C> = Box<dyn Fn(&Config) -> Result<C, String> + Send + Sync>;
+
+/// What a [`DeviceProbe`] learned about a camera it could interrogate.
+#[derive(Debug, Clone)]
+pub struct ProbedDevice {
+    /// The device name the interrogation read, for the log line.
+    pub name: String,
+    /// The interrogated capabilities.
+    pub caps: facelock_core::types::CameraCaps,
+    /// The matched quirk's warmup frames, if it declares any.
+    pub warmup_frames_override: Option<u32>,
+}
+
+/// Interrogates the configured camera again, for a handler whose build-time
+/// interrogation did not classify it IR. `None` while the device cannot be
+/// queried.
+pub type DeviceProbe = Box<dyn Fn() -> Option<ProbedDevice> + Send + Sync>;
 
 const JPEG_BUF_CAPACITY: usize = 128 * 1024;
 
@@ -585,10 +601,18 @@ pub struct Handler<C: CameraSource, E: FaceProcessor> {
     pub store: FaceStore,
     pub rate_limiter: RateLimiter,
     /// Capabilities of the resolved (not necessarily open) camera device,
-    /// computed once at handler build. `pre_check` gates `require_ir` on
+    /// computed once at handler build (or by the device probe, when that
+    /// interrogation failed). `pre_check` gates `require_ir` on
     /// `device_caps.is_ir` *before* any camera is opened; once a camera is
     /// open, its own `capabilities()` are authoritative.
     pub device_caps: facelock_core::types::CameraCaps,
+    /// Set only when `require_ir` is on and the build-time interrogation did
+    /// not classify the device IR: a camera node that appears, or finishes
+    /// being set up, after the daemon starts (a media-controller pipeline a
+    /// udev rule wires a moment later) would otherwise be refused until a
+    /// restart. Run when the IR gate is the one refusing an authentication,
+    /// and dropped once it reports an IR device.
+    device_probe: Option<DeviceProbe>,
     pub shutdown_requested: bool,
     /// The open camera, its warm-hold deadline and the in-flight cancel
     /// token. The only path to any of the three.
@@ -654,6 +678,7 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
             store,
             rate_limiter,
             device_caps,
+            device_probe: None,
             shutdown_requested: false,
             lease: CameraLease::new(camera_factory, warmup_frames_override),
             jpeg_buf: Vec::with_capacity(JPEG_BUF_CAPACITY),
@@ -661,6 +686,43 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
             keys,
             preview_embeddings: None,
         })
+    }
+
+    /// Give a handler whose camera was not classified IR at build time a way
+    /// to interrogate it again when the IR gate refuses an authentication.
+    pub fn with_device_probe(mut self, probe: DeviceProbe) -> Self {
+        self.device_probe = Some(probe);
+        self
+    }
+
+    /// Run the pending device probe, if any. Only an IR answer is adopted:
+    /// its caps and quirk warmup replace the build-time ones and the probe
+    /// is dropped. It is the same interrogation, quirk match and `is_ir`
+    /// derivation the build-time path runs, so it never admits a device that
+    /// path would have refused. Any other answer leaves the handler as it
+    /// was, to be asked again on the next refused attempt.
+    fn retry_device_probe(&mut self) -> bool {
+        let Some(probe) = self.device_probe.as_ref() else {
+            return false;
+        };
+        let found = match probe() {
+            Some(found) if found.caps.is_ir => found,
+            Some(found) => {
+                debug!(name = %found.name, "camera device still not classified IR");
+                return false;
+            }
+            None => return false,
+        };
+        info!(
+            device = %self.config.device.path.as_deref().unwrap_or_default(),
+            name = %found.name,
+            device_id = %found.caps.fingerprint.canonical(),
+            "camera device classified IR after startup"
+        );
+        self.device_caps = found.caps;
+        self.lease.warmup_frames_override = found.warmup_frames_override;
+        self.device_probe = None;
+        true
     }
 
     /// Re-ask whether the keyfile sealer is available, for a handler that is
@@ -1067,6 +1129,29 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
         intent: AuthIntent,
         context: PreCheckContext,
     ) -> Option<DaemonResponse> {
+        // A pending probe runs only when the IR gate is the one refusing:
+        // every earlier gate (disabled, SSH, lid, enrollment, rate limit)
+        // has passed, so a request they turn away never touches the device.
+        // This first pass is unaudited; the audited pass below makes the
+        // decision, with the probed caps when the device now answers IR.
+        if self.device_probe.is_some()
+            && matches!(
+                auth::pre_check_with_context(
+                    &self.config,
+                    &self.store,
+                    user,
+                    &self.rate_limiter,
+                    &self.device_caps,
+                    context,
+                ),
+                Some(AuthOutcome::Error {
+                    kind: ErrorKind::IrRequired,
+                    ..
+                })
+            )
+        {
+            self.retry_device_probe();
+        }
         auth::pre_check_audited_with_context(
             &self.config,
             &self.store,
@@ -1591,6 +1676,54 @@ mod tests {
             Some((warmup + MMAP_BUFFERS - 1) as usize),
             "warm reuse must discard exactly MMAP_BUFFERS - 1 frames and no warmup"
         );
+    }
+
+    /// An IR answer from the device probe brings its quirk's warmup with it:
+    /// a camera classified late must settle exactly like one classified at
+    /// startup. A non-IR answer changes nothing.
+    #[test]
+    fn a_late_ir_answer_adopts_the_quirk_warmup() {
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(vec![true, false]));
+        let next = std::sync::Arc::clone(&answers);
+        // No key file to look for: this test is about the probe alone.
+        let mut config = Config::default();
+        config.encryption.method = EncryptionMethod::None;
+        let mut handler = Handler::new(
+            config,
+            facelock_test_support::MockFaceEngine::no_faces(),
+            FaceStore::open_memory().unwrap(),
+            RateLimiter::new(5, 60),
+            facelock_core::types::CameraCaps::default(),
+            Some(Box::new(|_: &Config| {
+                Ok(MockCamera::bright(64, 64, MOCK_FRAMES))
+            })),
+            None,
+        )
+        .unwrap()
+        .with_device_probe(Box::new(move || {
+            let is_ir = next.lock().unwrap().pop()?;
+            Some(ProbedDevice {
+                name: "late camera".into(),
+                caps: facelock_core::types::CameraCaps {
+                    is_ir,
+                    ..Default::default()
+                },
+                warmup_frames_override: Some(if is_ir { 7 } else { 3 }),
+            })
+        }));
+
+        assert!(
+            !handler.retry_device_probe(),
+            "a non-IR answer is not adopted"
+        );
+        assert_eq!(handler.lease.warmup_frames_override, None);
+        assert!(!handler.device_caps.is_ir);
+
+        assert!(handler.retry_device_probe());
+        assert_eq!(handler.lease.warmup_frames_override, Some(7));
+        assert!(handler.device_caps.is_ir);
+        assert!(handler.device_probe.is_none());
+        assert!(answers.lock().unwrap().is_empty());
     }
 
     /// A lease whose cold open yields a camera with `burst` settle frames
