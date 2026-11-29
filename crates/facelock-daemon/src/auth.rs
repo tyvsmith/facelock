@@ -506,7 +506,20 @@ pub fn pre_check_audited_with_context(
     ctx: PreCheckContext,
 ) -> Option<AuthOutcome> {
     let resp = pre_check_with_context(config, store, user, rate_limiter, caps, ctx)?;
-    let (result, error) = match &resp {
+    audit_pre_check_rejection(config, user, source, &resp);
+    Some(resp)
+}
+
+/// Write the audit entry for a pre-flight rejection: the audit half of
+/// [`pre_check_audited_with_context`], for a caller that runs the gates
+/// itself and must still audit the one decision it returns.
+pub fn audit_pre_check_rejection(
+    config: &Config,
+    user: &str,
+    source: AuditSource,
+    resp: &AuthOutcome,
+) {
+    let (result, error) = match resp {
         // The label comes from the rejection's class, never from its prose
         // (review C4): rewording a message must not relabel the audit trail.
         AuthOutcome::Error { kind, message } => {
@@ -531,7 +544,6 @@ pub fn pre_check_audited_with_context(
             error,
         },
     );
-    Some(resp)
 }
 
 /// Save a snapshot of the last captured frame to disk.

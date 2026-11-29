@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A camera that comes up after the daemon no longer fails `require_ir` until a restart**:
+  the daemon classified its camera once, at startup, so a node that did not exist yet, or
+  that a udev rule had not finished setting up (media-controller pipelines such as Qualcomm
+  CAMSS), was refused as "IR camera required" on every attempt until the daemon restarted.
+  With `require_ir` on, a device not classified IR at startup is now interrogated again when
+  the IR gate is what refuses an attempt, and an IR answer is kept. The interrogation is the
+  startup one, so nothing is admitted that startup would refuse; an attempt an earlier gate
+  turns away never touches the device.
+
 ## [0.3.0] - 2026-10-27
 
 ### Changed
