@@ -131,7 +131,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.release_binaries == 'true'
     timeout-minutes: 60
-    container: docker.io/library/archlinux:base-devel@sha256:061679925e5d5028f2df9395d441ce6c4b9accf0157ff3486c06b6962e014ef1
+    container: docker.io/library/archlinux:base-devel@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
     steps:
       - name: Install system dependencies
         run: |
