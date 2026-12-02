@@ -325,11 +325,62 @@ pub struct PlatformIdentity {
     pub node_name: String,
 }
 
-/// Read the [`PlatformIdentity`] of `/dev/videoN` from sysfs. `None` for a
-/// USB node (covered by [`read_usb_ids`]), a virtual node, or any node whose
-/// parent device or name cannot be read.
+/// Resolve a V4L2 device path (including `/dev/v4l/by-path/...` and
+/// `/dev/v4l/by-id/...` symlinks) to its leaf node name under `/dev` (e.g.
+/// `"video2"`).
+///
+/// Rejects paths outside `/dev`, symlinks whose target escapes `/dev`, and
+/// unresolved nested paths so callers never build bogus `/sys/class/video4linux`
+/// paths.
+fn video_dev_name(device_path: &str) -> Option<String> {
+    resolve_video_dev_name_under(Path::new(device_path), Path::new("/dev"))
+}
+
+fn resolve_video_dev_name_under(device_path: &Path, dev_root: &Path) -> Option<String> {
+    // Reject non-absolute or outside-`dev_root` inputs up front (even before
+    // checking whether the path exists on disk).
+    let raw_rel = device_path.strip_prefix(dev_root).ok()?;
+
+    // Canonicalize when the node/symlink exists on disk so `/dev/v4l/by-path/...`
+    // and `/dev/v4l/by-id/...` resolve to `/dev/videoN` before sysfs lookup.
+    // Canonicalize `dev_root` too (e.g. `/var` -> `/private/var` in temp-dir
+    // tests) and require the resolved target to stay directly inside `dev_root`.
+    if let (Ok(resolved), Ok(canon_root)) = (
+        std::fs::canonicalize(device_path),
+        std::fs::canonicalize(dev_root),
+    ) {
+        let rel = resolved.strip_prefix(&canon_root).ok()?;
+        let mut comps = rel.components();
+        let std::path::Component::Normal(leaf) = comps.next()? else {
+            return None;
+        };
+        let leaf = leaf.to_str()?;
+        if comps.next().is_none() && !leaf.is_empty() {
+            return Some(leaf.to_string());
+        }
+        return None;
+    }
+
+    // Nonexistent path fallback (e.g. unit tests passing `/dev/nonexistent_test_video`):
+    // only accept a direct single normal component child of `dev_root`.
+    let mut comps = raw_rel.components();
+    let std::path::Component::Normal(leaf) = comps.next()? else {
+        return None;
+    };
+    let leaf = leaf.to_str()?;
+    if comps.next().is_none() && !leaf.is_empty() {
+        Some(leaf.to_string())
+    } else {
+        None
+    }
+}
+
+/// Read the [`PlatformIdentity`] of `/dev/videoN` (or a `/dev/v4l/...` symlink
+/// pointing at it) from sysfs. `None` for a USB node (covered by
+/// [`read_usb_ids`]), a virtual node, or any node whose parent device or name
+/// cannot be read.
 pub fn read_platform_identity(device_path: &str) -> Option<PlatformIdentity> {
-    let dev_name = device_path.strip_prefix("/dev/")?;
+    let dev_name = video_dev_name(device_path)?;
     platform_identity_from_sysfs(&Path::new("/sys/class/video4linux").join(dev_name))
 }
 
@@ -405,17 +456,31 @@ fn warn_incomplete_platform_keys(path: &Path, quirks: &[Quirk]) {
 pub fn device_fingerprint(device_path: &str) -> facelock_core::types::DeviceFingerprint {
     use facelock_core::types::DeviceFingerprint;
 
-    let dev_name = match device_path.strip_prefix("/dev/") {
-        Some(n) => n,
-        None => return DeviceFingerprint::default(),
+    let Some(dev_name) = video_dev_name(device_path) else {
+        return DeviceFingerprint::default();
     };
-    let sysfs_base = format!("/sys/class/video4linux/{dev_name}/device");
-    let parent = format!("{sysfs_base}/..");
+    let class_dir = Path::new("/sys/class/video4linux").join(dev_name);
+    device_fingerprint_from_sysfs(&class_dir, read_v4l_by_path(device_path))
+}
+
+/// [`device_fingerprint`] against an explicit sysfs class directory, so USB
+/// attribute discovery is testable on a fixture tree.
+fn device_fingerprint_from_sysfs(
+    class_dir: &Path,
+    by_path: Option<String>,
+) -> facelock_core::types::DeviceFingerprint {
+    use facelock_core::types::DeviceFingerprint;
+
+    let sysfs_base = class_dir.join("device");
+    let parent = sysfs_base.join("..");
+    let sysfs_base_str = sysfs_base.to_string_lossy();
+    let parent_str = parent.to_string_lossy();
 
     // Vendor/product/serial live on the USB device node, which may be the
     // `device` symlink target itself or one level up.
     let read_attr = |attr: &str| {
-        try_read_sysfs_attr(&sysfs_base, attr).or_else(|| try_read_sysfs_attr(&parent, attr))
+        try_read_sysfs_attr(&sysfs_base_str, attr)
+            .or_else(|| try_read_sysfs_attr(&parent_str, attr))
     };
 
     DeviceFingerprint {
@@ -424,7 +489,7 @@ pub fn device_fingerprint(device_path: &str) -> facelock_core::types::DeviceFing
         vid: read_attr("idVendor").map(|s| s.to_ascii_lowercase()),
         pid: read_attr("idProduct").map(|s| s.to_ascii_lowercase()),
         serial: read_attr("serial"),
-        by_path: read_v4l_by_path(device_path),
+        by_path,
     }
 }
 
@@ -812,6 +877,86 @@ y16_bit_depth = 10
     fn device_fingerprint_rejects_non_dev_path() {
         let fp = device_fingerprint("relative/path");
         assert!(fp.is_unknown());
+    }
+
+    #[test]
+    fn resolve_video_dev_name_follows_v4l_by_path_and_by_id_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!(
+            "facelock-quirks-dev-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let dev_dir = root.join("dev");
+        let by_path_dir = dev_dir.join("v4l/by-path");
+        let by_id_dir = dev_dir.join("v4l/by-id");
+        std::fs::create_dir_all(&by_path_dir).unwrap();
+        std::fs::create_dir_all(&by_id_dir).unwrap();
+        std::fs::write(dev_dir.join("video2"), b"").unwrap();
+        std::fs::write(root.join("outside"), b"").unwrap();
+
+        let by_path = by_path_dir.join("pci-0000:00:14.0-usb-0:7:1.2-video-index0");
+        let by_id = by_id_dir.join("usb-Realtek_Integrated_Webcam_FHD-video-index0");
+        let escape = by_path_dir.join("escape");
+        symlink("../../video2", &by_path).unwrap();
+        symlink("../../video2", &by_id).unwrap();
+        symlink("../../../outside", &escape).unwrap();
+
+        assert_eq!(
+            resolve_video_dev_name_under(&dev_dir.join("video2"), &dev_dir).as_deref(),
+            Some("video2")
+        );
+        assert_eq!(
+            resolve_video_dev_name_under(&by_path, &dev_dir).as_deref(),
+            Some("video2")
+        );
+        assert_eq!(
+            resolve_video_dev_name_under(&by_id, &dev_dir).as_deref(),
+            Some("video2")
+        );
+        assert_eq!(resolve_video_dev_name_under(&escape, &dev_dir), None);
+        assert_eq!(
+            resolve_video_dev_name_under(&by_path_dir.join("nonexistent"), &dev_dir),
+            None
+        );
+        assert_eq!(
+            resolve_video_dev_name_under(Path::new("relative/video2"), &dev_dir),
+            None
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn device_fingerprint_from_sysfs_reads_parent_usb_ids_and_serial() {
+        let root =
+            std::env::temp_dir().join(format!("facelock-quirks-sysfs-fp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let usb_dev = root.join("usb/3-7");
+        let usb_iface = usb_dev.join("3-7:1.2");
+        let class_dir = root.join("sys/class/video4linux/video2");
+        std::fs::create_dir_all(&usb_iface).unwrap();
+        std::fs::create_dir_all(&class_dir).unwrap();
+        std::fs::write(usb_dev.join("idVendor"), "0BDA\n").unwrap();
+        std::fs::write(usb_dev.join("idProduct"), "55BC\n").unwrap();
+        std::fs::write(usb_dev.join("serial"), "200901010001\n").unwrap();
+        std::os::unix::fs::symlink(&usb_iface, class_dir.join("device")).unwrap();
+
+        let fp = device_fingerprint_from_sysfs(
+            &class_dir,
+            Some("pci-0000:00:14.0-usb-0:7:1.2-video-index0".into()),
+        );
+        assert_eq!(fp.vid.as_deref(), Some("0bda"));
+        assert_eq!(fp.pid.as_deref(), Some("55bc"));
+        assert_eq!(fp.serial.as_deref(), Some("200901010001"));
+        assert_eq!(fp.canonical(), "0bda:55bc:200901010001");
+        assert_eq!(
+            fp.canonical_for_storage().as_deref(),
+            Some("0bda:55bc:200901010001")
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// An `/etc/facelock/quirks.d` entry must beat the shipped
