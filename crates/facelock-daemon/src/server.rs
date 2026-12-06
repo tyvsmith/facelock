@@ -906,6 +906,13 @@ impl CurrentRequest {
         self.0.cancellation_epoch.load(Ordering::Acquire)
     }
 
+    /// Whether suspend, `ReleaseCamera` or shutdown has cancelled since
+    /// `checkpoint`: the same test [`Self::install_unless_cancelled_since`]
+    /// applies at capture admission, for work that comes before it.
+    fn cancelled_since(&self, checkpoint: u64) -> bool {
+        self.cancellation_epoch() != checkpoint
+    }
+
     /// Publish a request that spent time in camera-independent preflight, but
     /// only if suspend, `ReleaseCamera`, or shutdown did not cancel between
     /// its checkpoint and capture admission.
@@ -1923,9 +1930,16 @@ where
                     crate::auth::CANCELLED_MESSAGE.to_string(),
                 ));
             }
-            let response = if let Some(response) =
-                handler.preflight_authenticate_with_context(&user, intent, pre_check_context)
-            {
+            // Preflight may interrogate a camera that was not classified IR
+            // at startup; not for a request cancelled since its checkpoint.
+            let may_probe =
+                || !cancel.is_cancelled() && !current.cancelled_since(cancellation_checkpoint);
+            let response = if let Some(response) = handler.preflight_authenticate_with_context(
+                &user,
+                intent,
+                pre_check_context,
+                &may_probe,
+            ) {
                 response
             } else {
                 // Only a request whose camera-independent gates passed may

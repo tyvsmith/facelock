@@ -10571,21 +10571,21 @@
           "path": "docs/security.md",
           "anchor": "b-file-permissions-on-model-directory-required",
           "ordinal": 1,
-          "line": 363,
+          "line": 368,
           "sha256": "44764e874cf32de59ee693c075fef10ae1e445589db5c298c702d1eac5830a07"
         },
         {
           "path": "docs/security.md",
           "anchor": "b-file-permissions-on-model-directory-required",
           "ordinal": 2,
-          "line": 364,
+          "line": 369,
           "sha256": "a6f8ceeddc36281567c4a54f80afb193197ace38613b270e9b741a951f3353df"
         },
         {
           "path": "docs/security.md",
           "anchor": "b-file-permissions-on-model-directory-required",
           "ordinal": 3,
-          "line": 365,
+          "line": 370,
           "sha256": "638d17753a414738b53af11c039550b04c8ef3678c9b4eb0a80ce9997cacfcdf"
         }
       ],
@@ -10664,14 +10664,14 @@
           "path": "docs/security.md",
           "anchor": "a-database-file-permissions-required",
           "ordinal": 1,
-          "line": 463,
+          "line": 468,
           "sha256": "066cc635c68054c673637cc8321b1f1986997030c5c0c15baa2df039ad12dfdc"
         },
         {
           "path": "docs/security.md",
           "anchor": "a-database-file-permissions-required",
           "ordinal": 2,
-          "line": 464,
+          "line": 469,
           "sha256": "37caf46b305e47b2c4dafd28589fb6017717ea250aed00dd95c198935cf9ec65"
         }
       ],
@@ -10737,7 +10737,7 @@
           "path": "docs/security.md",
           "anchor": "b-systemd-hardening-implemented",
           "ordinal": 3,
-          "line": 1647,
+          "line": 1652,
           "sha256": "8798eab946c173be56a1f11cc506ac362d12ba935d90fa159ae04196d6e6c692"
         }
       ],

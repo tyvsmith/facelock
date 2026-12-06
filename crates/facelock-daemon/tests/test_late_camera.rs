@@ -5,11 +5,14 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use facelock_core::config::Config;
 use facelock_core::types::CameraCaps;
 use facelock_daemon::cancel::CancelToken;
-use facelock_daemon::handler::{AuthIntent, DaemonResponse, DeviceProbe, Handler, ProbedDevice};
+use facelock_daemon::handler::{
+    AuthIntent, DaemonResponse, DeviceProbe, Handler, ProbeBackoff, ProbedDevice,
+};
 use facelock_daemon::rate_limit::RateLimiter;
 use facelock_store::FaceStore;
 use facelock_test_support::fixtures;
@@ -55,8 +58,11 @@ enum Answer {
 
 /// A handler built with the non-IR caps the daemon falls back to, and a
 /// probe that answers `script[n]` on its n-th call (the last entry repeats).
+/// No backoff between probes, so every refused attempt asks; the default
+/// backoff has its own test.
 fn handler(script: &[Answer], calls: Arc<AtomicUsize>) -> Handler<MockCamera, MockFaceEngine> {
     handler_with(config(), script, calls)
+        .with_device_probe_backoff(ProbeBackoff::new(Duration::ZERO, Duration::ZERO))
 }
 
 fn handler_with(
@@ -105,6 +111,17 @@ fn handler_with(
     .with_device_probe(probe)
 }
 
+/// The tests in this binary run one at a time. The journal test captures
+/// `tracing` with a thread-local subscriber, and the same callsites firing
+/// on other test threads with no subscriber race it: the capture then comes
+/// back empty now and then.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn ir_refused(response: &DaemonResponse) -> bool {
     matches!(response, DaemonResponse::Error { message } if message.contains("IR camera required"))
 }
@@ -115,6 +132,7 @@ fn authenticate(handler: &mut Handler<MockCamera, MockFaceEngine>, user: &str) -
 
 #[test]
 fn a_camera_that_appears_after_startup_passes_the_ir_gate() {
+    let _serial = serial();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut handler = handler(&[Answer::Missing, Answer::Ir], Arc::clone(&calls));
 
@@ -141,6 +159,7 @@ fn a_camera_that_appears_after_startup_passes_the_ir_gate() {
 
 #[test]
 fn a_device_that_answers_before_it_is_ir_is_asked_again() {
+    let _serial = serial();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut handler = handler(&[Answer::NotIr, Answer::Ir], Arc::clone(&calls));
 
@@ -161,6 +180,7 @@ fn a_device_that_answers_before_it_is_ir_is_asked_again() {
 
 #[test]
 fn a_device_that_never_answers_keeps_failing_closed() {
+    let _serial = serial();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut handler = handler(&[Answer::Missing], Arc::clone(&calls));
     for _ in 0..3 {
@@ -170,8 +190,39 @@ fn a_device_that_never_answers_keeps_failing_closed() {
     assert_eq!(calls.load(Ordering::SeqCst), 3, "asked once per attempt");
 }
 
+/// With the default backoff, a probe that found no IR device is not run
+/// again on the very next attempt: a camera that is simply not IR must not
+/// be interrogated on every refused attempt.
+#[test]
+fn a_probe_that_missed_waits_before_asking_again() {
+    let _serial = serial();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut handler = handler_with(config(), &[Answer::NotIr], Arc::clone(&calls));
+    for _ in 0..3 {
+        let response = authenticate(&mut handler, "alice");
+        assert!(ir_refused(&response), "got {response:?}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "held by the backoff");
+}
+
+/// A request that was cancelled (suspend, ReleaseCamera, shutdown) is
+/// refused without interrogating the device.
+#[test]
+fn a_cancelled_attempt_never_probes() {
+    let _serial = serial();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut handler = handler(&[Answer::Ir], Arc::clone(&calls));
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let response = handler.handle_authenticate("alice".into(), AuthIntent::Test, &cancel);
+    assert!(ir_refused(&response), "got {response:?}");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(!handler.device_caps.is_ir);
+}
+
 #[test]
 fn an_attempt_an_earlier_gate_refuses_never_touches_the_device() {
+    let _serial = serial();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut handler = handler(&[Answer::Ir], Arc::clone(&calls));
 
@@ -208,6 +259,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
 /// never answers IR, so the probe stays armed for the daemon's lifetime.
 #[test]
 fn a_refused_attempt_is_logged_and_audited_once_while_the_probe_is_armed() {
+    let _serial = serial();
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -223,7 +275,8 @@ fn a_refused_attempt_is_logged_and_audited_once_while_the_probe_is_armed() {
     config.audit.path = log_path.display().to_string();
 
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut handler = handler_with(config, &[Answer::NotIr], Arc::clone(&calls));
+    let mut handler = handler_with(config, &[Answer::NotIr], Arc::clone(&calls))
+        .with_device_probe_backoff(ProbeBackoff::new(Duration::ZERO, Duration::ZERO));
     let capture = Capture(Arc::new(std::sync::Mutex::new(Vec::new())));
     let subscriber = tracing_subscriber::fmt()
         .with_writer(capture.clone())

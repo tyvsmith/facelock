@@ -204,13 +204,14 @@ fn build_handler_from(mut config: Config) -> Result<(ProductionHandler, u64), St
     // classify IR is asked again whenever the IR gate refuses: a capture
     // node that appears, or that a udev rule finishes setting up, a moment
     // after the daemon starts would otherwise be refused until a restart.
-    // Same interrogation as above, on the same path.
+    // Same interrogation as above, on the same path, with the same quirk set:
+    // the probe takes the startup DB, so it admits nothing startup would not.
     let device_probe: Option<DeviceProbe> = (config.security.require_ir && !device_caps.is_ir)
         .then(|| {
             let path = device_path.clone();
             Box::new(move || match validate_device(&path) {
                 Ok(info) => {
-                    let resolved = ResolvedCamera::interrogate(info, &QuirksDb::load());
+                    let resolved = ResolvedCamera::interrogate(info, &quirks);
                     Some(ProbedDevice {
                         name: resolved.info.name.clone(),
                         warmup_frames_override: resolved
