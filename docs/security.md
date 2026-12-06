@@ -95,6 +95,23 @@ the separate IR texture check raise the bar against static presentations, but
 neither authenticates the sensor, measures depth, or establishes resistance
 to video replay.
 
+**A device the daemon could not classify IR when it started** fails this
+gate: it was not there yet (`CameraCaps::unqueryable`, never IR), or it
+answered before its pipeline was set up. With `require_ir` on, the daemon does
+not keep that verdict until a restart. When the IR gate is the one refusing an
+authentication, after every earlier gate has passed, it runs the startup
+interrogation again on the same path with the startup quirk set (quirk match,
+sibling-aware `is_ir`, quirk warmup). An IR answer is adopted and the daemon
+stops asking; any other answer leaves the refusal in place for that attempt,
+and the next interrogation waits 5 s, doubling after each miss up to 10 min.
+That covers a capture node a udev rule finishes setting up a moment after the
+daemon starts, at a few interrogations an hour on a camera that is simply not
+IR. The second interrogation admits nothing the startup one would have
+refused. An attempt an earlier gate turns away never touches the device, and
+neither does one that suspend, `ReleaseCamera` or shutdown cancelled before the
+interrogation would start. Without a `device.path`, the path auto-detection
+chose at startup is the one asked again; detection itself does not run again.
+
 **Why the name alone is not enough, and what IS the evidence (H1, #98/#99)**: IR classification is derived **solely from queried device evidence** — the pixel formats the device actually enumerates — never from its free-text name. A node qualifies as IR only when it enumerates *exclusively* IR-typical mono formats (GREY/Y8/Y10/Y12/Y16) with **no color format mixed in**. Many ordinary RGB UVC webcams enumerate a GREY format *alongside* YUYV/MJPG; those do **not** qualify (this is what the old "H1" concern was about, now resolved by the mono-**only** requirement rather than by name corroboration). The previous heuristic (`contains("ir")` OR any GREY/Y16 format) misclassified plain webcams as IR and matched the substring "ir" inside unrelated names ("Sirius", "AIR-Cam"), silently defeating `require_ir = true`. Now a crafted `CARD_LABEL` on a color-only v4l2loopback device does not classify as IR no matter what it is named (#98), and the quirk `name_pattern` matcher is **anchored** (it matches the whole device name, not a substring) so it no longer fires on the "ir" inside those unrelated names (#99). The name is used only as a tiebreak hint when auto-detection chooses among nodes that *already* qualify by evidence, and as one corroboration path for a name-only `force_ir` quirk — never as a standalone classification signal. This is why `require_ir` is now load-bearing rather than trivially bypassable.
 
 **Quirk `force_ir` corroboration (#98 Task 3)**: a quirks `force_ir = true` entry that matched by **USB vendor:product ID** is authoritative on its own — a software-only virtual device (v4l2loopback) has no real USB node, so it can never win a USB-ID match. A `force_ir = true` entry that matched only by device **name**, however, requires corroboration before it is trusted: either the device has a real (even if DB-unlisted) USB identity, or its own queried formats independently support IR. Without either, a crafted name that happens to match a shipped pattern falls through to the evidence-only heuristic instead of being trusted. (`force_ir = false` remains authoritative unconditionally — the conservative "not IR" direction is always honored.)

@@ -10,7 +10,7 @@ use image::codecs::jpeg::JpegEncoder;
 use tracing::{debug, info, warn};
 
 use crate::audit::AuditSource;
-use crate::auth::{self, AuthOutcome, CANCELLED_MESSAGE, PreCheckContext};
+use crate::auth::{self, AuthOutcome, CANCELLED_MESSAGE, ErrorKind, PreCheckContext};
 use crate::cancel::CancelToken;
 use crate::enroll::{self, EnrollOutcome};
 use crate::keyring::SealingKeys;
@@ -176,6 +176,63 @@ impl From<EnrollOutcome> for DaemonResponse {
 
 /// Type alias for the camera factory closure.
 type CameraFactory<C> = Box<dyn Fn(&Config) -> Result<C, String> + Send + Sync>;
+
+/// What a [`DeviceProbe`] learned about a camera it could interrogate.
+#[derive(Debug, Clone)]
+pub struct ProbedDevice {
+    /// The device name the interrogation read, for the log line.
+    pub name: String,
+    /// The interrogated capabilities.
+    pub caps: facelock_core::types::CameraCaps,
+    /// The matched quirk's warmup frames, if it declares any.
+    pub warmup_frames_override: Option<u32>,
+}
+
+/// Interrogates the configured camera again, for a handler whose build-time
+/// interrogation did not classify it IR. `None` while the device cannot be
+/// queried.
+pub type DeviceProbe = Box<dyn Fn() -> Option<ProbedDevice> + Send + Sync>;
+
+/// When a [`DeviceProbe`] that found no IR device may run again. Every miss
+/// pushes the next probe back, doubling the wait up to `max`: a node that
+/// finishes setting up a few seconds late is still picked up within seconds,
+/// while a camera that is simply not IR costs a handful of probes an hour
+/// instead of one on every refused attempt. The first probe is never held.
+#[derive(Debug, Clone)]
+pub struct ProbeBackoff {
+    wait: Duration,
+    max: Duration,
+    next: Option<Instant>,
+}
+
+impl ProbeBackoff {
+    /// The wait after the first miss, and its ceiling.
+    pub const DEFAULT_FIRST: Duration = Duration::from_secs(5);
+    pub const DEFAULT_MAX: Duration = Duration::from_secs(600);
+
+    pub fn new(first: Duration, max: Duration) -> Self {
+        Self {
+            wait: first,
+            max,
+            next: None,
+        }
+    }
+
+    fn ready(&self, now: Instant) -> bool {
+        self.next.is_none_or(|next| now >= next)
+    }
+
+    fn missed(&mut self, now: Instant) {
+        self.next = Some(now + self.wait);
+        self.wait = self.wait.saturating_mul(2).min(self.max);
+    }
+}
+
+impl Default for ProbeBackoff {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_FIRST, Self::DEFAULT_MAX)
+    }
+}
 
 const JPEG_BUF_CAPACITY: usize = 128 * 1024;
 
@@ -585,10 +642,20 @@ pub struct Handler<C: CameraSource, E: FaceProcessor> {
     pub store: FaceStore,
     pub rate_limiter: RateLimiter,
     /// Capabilities of the resolved (not necessarily open) camera device,
-    /// computed once at handler build. `pre_check` gates `require_ir` on
+    /// computed once at handler build (or by the device probe, when that
+    /// interrogation failed). `pre_check` gates `require_ir` on
     /// `device_caps.is_ir` *before* any camera is opened; once a camera is
     /// open, its own `capabilities()` are authoritative.
     pub device_caps: facelock_core::types::CameraCaps,
+    /// Set only when `require_ir` is on and the build-time interrogation did
+    /// not classify the device IR: a camera node that appears, or finishes
+    /// being set up, after the daemon starts (a media-controller pipeline a
+    /// udev rule wires a moment later) would otherwise be refused until a
+    /// restart. Run when the IR gate is the one refusing an authentication,
+    /// no more often than `device_probe_backoff` allows, and dropped once it
+    /// reports an IR device.
+    device_probe: Option<DeviceProbe>,
+    device_probe_backoff: ProbeBackoff,
     pub shutdown_requested: bool,
     /// The open camera, its warm-hold deadline and the in-flight cancel
     /// token. The only path to any of the three.
@@ -654,6 +721,8 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
             store,
             rate_limiter,
             device_caps,
+            device_probe: None,
+            device_probe_backoff: ProbeBackoff::default(),
             shutdown_requested: false,
             lease: CameraLease::new(camera_factory, warmup_frames_override),
             jpeg_buf: Vec::with_capacity(JPEG_BUF_CAPACITY),
@@ -661,6 +730,58 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
             keys,
             preview_embeddings: None,
         })
+    }
+
+    /// Give a handler whose camera was not classified IR at build time a way
+    /// to interrogate it again when the IR gate refuses an authentication.
+    pub fn with_device_probe(mut self, probe: DeviceProbe) -> Self {
+        self.device_probe = Some(probe);
+        self
+    }
+
+    /// Replace the default [`ProbeBackoff`] between probes that find no IR
+    /// device.
+    pub fn with_device_probe_backoff(mut self, backoff: ProbeBackoff) -> Self {
+        self.device_probe_backoff = backoff;
+        self
+    }
+
+    /// Run the pending device probe, if any. Only an IR answer is adopted:
+    /// its caps and quirk warmup replace the build-time ones and the probe
+    /// is dropped. It is the same interrogation, quirk match and `is_ir`
+    /// derivation the build-time path runs, so it never admits a device that
+    /// path would have refused. Any other answer leaves the handler as it
+    /// was, to be asked again on a later refused attempt once the backoff
+    /// allows.
+    fn retry_device_probe(&mut self) -> bool {
+        let Some(probe) = self.device_probe.as_ref() else {
+            return false;
+        };
+        if !self.device_probe_backoff.ready(Instant::now()) {
+            return false;
+        }
+        let found = match probe() {
+            Some(found) if found.caps.is_ir => found,
+            Some(found) => {
+                debug!(name = %found.name, "camera device still not classified IR");
+                self.device_probe_backoff.missed(Instant::now());
+                return false;
+            }
+            None => {
+                self.device_probe_backoff.missed(Instant::now());
+                return false;
+            }
+        };
+        info!(
+            device = %self.config.device.path.as_deref().unwrap_or_default(),
+            name = %found.name,
+            device_id = %found.caps.fingerprint.canonical(),
+            "camera device classified IR after startup"
+        );
+        self.device_caps = found.caps;
+        self.lease.warmup_frames_override = found.warmup_frames_override;
+        self.device_probe = None;
+        true
     }
 
     /// Re-ask whether the keyfile sealer is available, for a handler that is
@@ -1034,7 +1155,7 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
         intent: AuthIntent,
         cancel: &CancelToken,
     ) -> DaemonResponse {
-        if let Some(response) = self.preflight_authenticate(&user, intent) {
+        if let Some(response) = self.preflight_authenticate(&user, intent, cancel) {
             return response;
         }
 
@@ -1053,8 +1174,11 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
         &mut self,
         user: &str,
         intent: AuthIntent,
+        cancel: &CancelToken,
     ) -> Option<DaemonResponse> {
-        self.preflight_authenticate_with_context(user, intent, intent.pre_check_context())
+        self.preflight_authenticate_with_context(user, intent, intent.pre_check_context(), &|| {
+            !cancel.is_cancelled()
+        })
     }
 
     /// Run preflight with a transport-selected environment context. The D-Bus
@@ -1066,17 +1190,47 @@ impl<C: CameraSource, E: FaceProcessor> Handler<C, E> {
         user: &str,
         intent: AuthIntent,
         context: PreCheckContext,
+        may_probe: &dyn Fn() -> bool,
     ) -> Option<DaemonResponse> {
-        auth::pre_check_audited_with_context(
+        // The gates run once. A pending device probe runs only when the IR
+        // gate is the one refusing, so every earlier gate (disabled, SSH,
+        // lid, enrollment, rate limit) has passed and a request they turn
+        // away never touches the device. It also runs only while `may_probe`
+        // holds: this is before the capture slot and its cancel handoff, so
+        // a request that suspend, ReleaseCamera or shutdown has cancelled
+        // must not open device nodes here. Only when the probe then reports
+        // an IR device do the gates run again, with its caps: once in the
+        // daemon's lifetime. Either way exactly one decision is audited.
+        let mut outcome = auth::pre_check_with_context(
             &self.config,
             &self.store,
             user,
             &self.rate_limiter,
             &self.device_caps,
-            intent.audit_source(),
             context,
-        )
-        .map(Into::into)
+        );
+        if matches!(
+            outcome,
+            Some(AuthOutcome::Error {
+                kind: ErrorKind::IrRequired,
+                ..
+            })
+        ) && may_probe()
+            && self.retry_device_probe()
+        {
+            outcome = auth::pre_check_with_context(
+                &self.config,
+                &self.store,
+                user,
+                &self.rate_limiter,
+                &self.device_caps,
+                context,
+            );
+        }
+        if let Some(rejection) = &outcome {
+            auth::audit_pre_check_rejection(&self.config, user, intent.audit_source(), rejection);
+        }
+        outcome.map(Into::into)
     }
 
     /// Continue an authentication whose camera-independent gates have
@@ -1591,6 +1745,73 @@ mod tests {
             Some((warmup + MMAP_BUFFERS - 1) as usize),
             "warm reuse must discard exactly MMAP_BUFFERS - 1 frames and no warmup"
         );
+    }
+
+    /// An IR answer from the device probe brings its quirk's warmup with it:
+    /// a camera classified late must settle exactly like one classified at
+    /// startup. A non-IR answer changes nothing.
+    #[test]
+    fn a_late_ir_answer_adopts_the_quirk_warmup() {
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(vec![true, false]));
+        let next = std::sync::Arc::clone(&answers);
+        // No key file to look for: this test is about the probe alone.
+        let mut config = Config::default();
+        config.encryption.method = EncryptionMethod::None;
+        let mut handler = Handler::new(
+            config,
+            facelock_test_support::MockFaceEngine::no_faces(),
+            FaceStore::open_memory().unwrap(),
+            RateLimiter::new(5, 60),
+            facelock_core::types::CameraCaps::default(),
+            Some(Box::new(|_: &Config| {
+                Ok(MockCamera::bright(64, 64, MOCK_FRAMES))
+            })),
+            None,
+        )
+        .unwrap()
+        .with_device_probe(Box::new(move || {
+            let is_ir = next.lock().unwrap().pop()?;
+            Some(ProbedDevice {
+                name: "late camera".into(),
+                caps: facelock_core::types::CameraCaps {
+                    is_ir,
+                    ..Default::default()
+                },
+                warmup_frames_override: Some(if is_ir { 7 } else { 3 }),
+            })
+        }))
+        .with_device_probe_backoff(ProbeBackoff::new(Duration::ZERO, Duration::ZERO));
+
+        assert!(
+            !handler.retry_device_probe(),
+            "a non-IR answer is not adopted"
+        );
+        assert_eq!(handler.lease.warmup_frames_override, None);
+        assert!(!handler.device_caps.is_ir);
+
+        assert!(handler.retry_device_probe());
+        assert_eq!(handler.lease.warmup_frames_override, Some(7));
+        assert!(handler.device_caps.is_ir);
+        assert!(handler.device_probe.is_none());
+        assert!(answers.lock().unwrap().is_empty());
+    }
+
+    /// The first probe is never held; each miss waits twice as long as the
+    /// one before, up to the ceiling.
+    #[test]
+    fn a_probe_that_misses_backs_off_doubling_to_its_ceiling() {
+        let secs = Duration::from_secs;
+        let start = Instant::now();
+        let mut backoff = ProbeBackoff::new(secs(5), secs(18));
+        assert!(backoff.ready(start));
+
+        let mut at = start;
+        for wait in [5, 10, 18, 18] {
+            backoff.missed(at);
+            assert!(!backoff.ready(at + secs(wait) - Duration::from_millis(1)));
+            assert!(backoff.ready(at + secs(wait)), "wait {wait} s");
+            at += secs(wait);
+        }
     }
 
     /// A lease whose cold open yields a camera with `burst` settle frames
