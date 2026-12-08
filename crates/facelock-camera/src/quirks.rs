@@ -45,11 +45,11 @@ pub struct Quirk {
     #[serde(default)]
     pub emitter_xu_guid: Option<String>,
     /// UVC Extension Unit ID (the `bUnitID` in the camera's UVC descriptor,
-    /// decimal) that carries the IR emitter control. Wins over
+    /// decimal, non-zero) that carries the IR emitter control. Wins over
     /// [`emitter_xu_guid`](Self::emitter_xu_guid).
     #[serde(default)]
     pub emitter_xu_unit: Option<u8>,
-    /// UVC XU control selector for emitter toggle
+    /// UVC XU control selector for emitter toggle (non-zero; UVC reserves 0)
     #[serde(default)]
     pub emitter_xu_selector: Option<u8>,
     /// Byte written to the emitter control to switch it on (default 1). On
@@ -60,7 +60,8 @@ pub struct Quirk {
     /// Re-write the enable value this often (milliseconds) while the camera
     /// is streaming. For firmware that clears the control a few frames after
     /// each write, which otherwise lights the emitter for only a blip. Unset
-    /// (the default) writes once at open. Clamped to at least 10 ms.
+    /// or `0` (the default) writes once at open; positive values below 10 are
+    /// clamped to 10 ms.
     #[serde(default)]
     pub emitter_xu_refresh_ms: Option<u32>,
     /// Override warmup frames for this camera

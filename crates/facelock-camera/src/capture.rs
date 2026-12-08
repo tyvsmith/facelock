@@ -210,18 +210,40 @@ fn warmup_top_up(burst_frames: usize, warmup_frames: u32) -> usize {
     (warmup_frames as usize).saturating_sub(burst_frames)
 }
 
+/// Consecutive failed refresh writes tolerated before disarming refresh for the
+/// remainder of the camera session. Tolerates transient USB/ioctl errors while
+/// still stopping repeated warnings on a permanently broken control.
+const MAX_CONSECUTIVE_REFRESH_FAILURES: u32 = 3;
+
 /// Re-assert a self-clearing IR emitter if its refresh interval has elapsed.
 ///
 /// Called before every frame dequeue, including the Y16 calibration burst and
 /// its warmup top-up, so no read happens against an emitter that has already
-/// switched itself off. A failed refresh is logged once and ends refreshing for
-/// this camera, rather than warning on every frame.
+/// switched itself off. Transient ioctl errors are logged at debug and retried
+/// on the next interval; after [`MAX_CONSECUTIVE_REFRESH_FAILURES`] in a row,
+/// one warning is logged and refreshing stops for this camera.
 fn refresh_emitter(refresher: &mut Option<EmitterRefresher>, device_path: &str) {
-    if let Some(active) = refresher.as_mut()
-        && let Err(e) = active.refresh_if_due()
-    {
-        tracing::warn!("IR emitter refresh failed on {device_path}, no longer refreshing: {e}");
-        *refresher = None;
+    refresh_emitter_at(refresher, device_path, Instant::now());
+}
+
+fn refresh_emitter_at(refresher: &mut Option<EmitterRefresher>, device_path: &str, now: Instant) {
+    let Some(active) = refresher.as_mut() else {
+        return;
+    };
+    if let Err(e) = active.refresh_at(now) {
+        let failures = active.consecutive_failures();
+        if failures >= MAX_CONSECUTIVE_REFRESH_FAILURES {
+            tracing::warn!(
+                "IR emitter refresh failed on {device_path} {failures} times in a row, \
+                 no longer refreshing: {e}"
+            );
+            *refresher = None;
+        } else {
+            tracing::debug!(
+                "IR emitter refresh failed on {device_path} \
+                 ({failures}/{MAX_CONSECUTIVE_REFRESH_FAILURES}): {e}"
+            );
+        }
     }
 }
 
@@ -620,59 +642,47 @@ impl<'a> Camera<'a> {
             FrameStream::Single(stream)
         };
 
-        // Extract emitter XU info from quirk (if available) for use during
-        // enable and later in Drop.
+        // Extract emitter XU info from quirk once for enable, refresh, and Drop.
         let emitter_xu_info = quirk.and_then(EmitterXuInfo::from_quirk);
 
         // Attempt to enable IR emitter if configured, and only on a node
         // classified IR. This one gate is also what arms the refresher and the
         // disable on drop, so all three act on the IR node alone: a USB-ID quirk
         // also matches the RGB node of the same device, whose unit IDs name
-        // different controls.
-        let ir_emitter_active = if emitter_allowed(config.ir_emitter, caps.is_ir) {
-            match ir_emitter::enable_emitter(&device_path, quirk) {
-                Ok(true) => {
-                    tracing::info!("IR emitter enabled on {device_path}");
-                    true
-                }
-                Ok(false) => {
-                    tracing::debug!("no controllable IR emitter on {device_path}");
-                    false
-                }
-                Err(e) => {
-                    tracing::warn!("failed to enable IR emitter on {device_path}: {e}");
-                    false
-                }
-            }
-        } else {
-            if config.ir_emitter && emitter_xu_info.is_some() {
-                tracing::info!(
-                    "device.ir_emitter is set but {device_path} is not classified as an IR \
-                     node; leaving the quirk's emitter control alone"
-                );
-            }
-            false
-        };
-
-        // Firmware that drops the emitter a few frames after each write needs
-        // it re-asserted while frames are read (see `capture_rgb`).
-        let emitter_refresher = match emitter_xu_info.as_ref().filter(|_| ir_emitter_active) {
-            Some(info) => match EmitterRefresher::new(&device_path, info) {
+        // different controls. The node is opened once for the initial write,
+        // and that descriptor is kept as the refresher's when the quirk sets a
+        // refresh interval (see `capture_rgb`).
+        let (ir_emitter_active, emitter_refresher) = match emitter_xu_info
+            .as_ref()
+            .filter(|_| emitter_allowed(config.ir_emitter, caps.is_ir))
+        {
+            Some(info) => match EmitterRefresher::open_and_enable(&device_path, info) {
                 Ok(refresher) => {
+                    tracing::info!("IR emitter enabled on {device_path}");
                     if let Some(interval) = info.refresh {
                         tracing::info!(
                             "IR emitter on {device_path} re-asserted every {} ms while streaming",
                             interval.as_millis()
                         );
                     }
-                    refresher
+                    (true, refresher)
                 }
                 Err(e) => {
-                    tracing::warn!("IR emitter refresh unavailable on {device_path}: {e}");
-                    None
+                    tracing::warn!("failed to enable IR emitter on {device_path}: {e}");
+                    (false, None)
                 }
             },
-            None => None,
+            None => {
+                if config.ir_emitter && emitter_xu_info.is_some() && !caps.is_ir {
+                    tracing::info!(
+                        "device.ir_emitter is set but {device_path} is not classified as an IR \
+                         node; leaving the quirk's emitter control alone"
+                    );
+                } else if config.ir_emitter && caps.is_ir {
+                    tracing::debug!("no controllable IR emitter on {device_path}");
+                }
+                (false, None)
+            }
         };
 
         let ir_led = config
@@ -1342,20 +1352,37 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_refresh_is_logged_once_and_then_dropped() {
+    fn repeated_failed_refreshes_disarm_the_refresher() {
         let interval = crate::ir_emitter::MIN_REFRESH_INTERVAL;
         let mut refresher = failing_refresher(interval);
         assert!(refresher.is_some());
 
-        std::thread::sleep(interval * 2);
-        refresh_emitter(&mut refresher, "/dev/null");
+        let base = Instant::now();
+        // Transient failures below the limit leave the refresher armed.
+        for attempt in 1..MAX_CONSECUTIVE_REFRESH_FAILURES {
+            refresh_emitter_at(&mut refresher, "/dev/null", base + interval * attempt);
+            assert!(
+                refresher.is_some(),
+                "failure {attempt}/{MAX_CONSECUTIVE_REFRESH_FAILURES} should keep refresher armed"
+            );
+        }
 
+        // Hitting the consecutive failure limit disarms it.
+        refresh_emitter_at(
+            &mut refresher,
+            "/dev/null",
+            base + interval * MAX_CONSECUTIVE_REFRESH_FAILURES,
+        );
         assert!(
             refresher.is_none(),
-            "a failed write must end refreshing instead of retrying on every frame"
+            "consecutive failures at the limit must end refreshing"
         );
         // And a camera with no refresher left is a no-op, not a panic.
-        refresh_emitter(&mut refresher, "/dev/null");
+        refresh_emitter_at(
+            &mut refresher,
+            "/dev/null",
+            base + interval * (MAX_CONSECUTIVE_REFRESH_FAILURES + 1),
+        );
         assert!(refresher.is_none());
     }
 
@@ -1363,7 +1390,7 @@ mod tests {
     fn a_refresh_that_is_not_due_leaves_the_refresher_in_place() {
         // Not due, so no ioctl is attempted and nothing can fail.
         let mut refresher = failing_refresher(std::time::Duration::from_secs(3600));
-        refresh_emitter(&mut refresher, "/dev/null");
+        refresh_emitter_at(&mut refresher, "/dev/null", Instant::now());
         assert!(refresher.is_some());
     }
 

@@ -46,14 +46,17 @@ struct UvcXuControlQuery {
 #[derive(Debug, Clone)]
 pub struct EmitterXuInfo {
     /// The UVC Extension Unit ID (`bUnitID` from the camera's UVC descriptor).
+    /// Always non-zero (UVC reserves 0 as undefined).
     pub xu_unit: u8,
-    /// The control selector within the XU.
+    /// The control selector within the XU. Always non-zero (UVC reserves 0 as
+    /// undefined).
     pub selector: u8,
     /// Byte written to switch the emitter on. `1` unless the quirk says
     /// otherwise; always non-zero (zero is the off value).
     pub enable_value: u8,
     /// When set, the enable value is re-written this often while the camera
-    /// streams. Never below [`MIN_REFRESH_INTERVAL`].
+    /// streams. `None` when unset or `0`; positive values are never below
+    /// [`MIN_REFRESH_INTERVAL`].
     pub refresh: Option<Duration>,
 }
 
@@ -72,6 +75,7 @@ impl EmitterXuInfo {
         let enable_value = quirk.emitter_xu_value.unwrap_or(1);
         let refresh = quirk
             .emitter_xu_refresh_ms
+            .filter(|&ms| ms > 0)
             .map(|ms| Duration::from_millis(u64::from(ms)).max(MIN_REFRESH_INTERVAL));
 
         Some(Self {
@@ -106,18 +110,28 @@ pub(crate) fn emitter_config_problem(quirk: &Quirk) -> Option<String> {
     if !any_emitter_key {
         return None;
     }
-    if quirk.emitter_xu_selector.is_none() {
-        return Some("emitter_xu_selector is not set".into());
+    match quirk.emitter_xu_selector {
+        None => return Some("emitter_xu_selector is not set".into()),
+        Some(0) => {
+            return Some("emitter_xu_selector is 0, which UVC reserves as undefined".into());
+        }
+        Some(_) => {}
     }
-    if resolve_xu_unit(quirk).is_none() {
-        return Some(match quirk.emitter_xu_guid.as_deref() {
-            Some(guid) => format!(
-                "emitter_xu_guid {guid:?} is not read as a GUID: its first dash-separated \
-                 segment must be the hex unit ID (e.g. \"05\" or \"05-...\"). Set \
-                 emitter_xu_unit instead"
-            ),
-            None => "neither emitter_xu_unit nor emitter_xu_guid is set".into(),
-        });
+    match resolve_xu_unit(quirk) {
+        None => {
+            return Some(match quirk.emitter_xu_guid.as_deref() {
+                Some(guid) => format!(
+                    "emitter_xu_guid {guid:?} is not read as a GUID: its first dash-separated \
+                     segment must be the hex unit ID (e.g. \"05\" or \"05-...\"). Set \
+                     emitter_xu_unit instead"
+                ),
+                None => "neither emitter_xu_unit nor emitter_xu_guid is set".into(),
+            });
+        }
+        Some(0) => {
+            return Some("emitter XU unit is 0, which UVC reserves as undefined".into());
+        }
+        Some(_) => {}
     }
     if quirk.emitter_xu_value == Some(0) {
         return Some(
@@ -156,22 +170,10 @@ pub fn enable_emitter(device_path: &str, quirk: Option<&Quirk>) -> Result<bool, 
         }
     };
 
-    set_emitter_control(device_path, &xu_info, xu_info.enable_value)?;
-    tracing::debug!(
-        device = device_path,
-        xu_unit = xu_info.xu_unit,
-        selector = xu_info.selector,
-        value = xu_info.enable_value,
-        refresh_ms = xu_info.refresh.map(|d| d.as_millis() as u64),
-        "IR emitter enabled via UVC XU"
-    );
-    Ok(true)
+    enable_emitter_with_info(device_path, &xu_info)
 }
 
 /// Attempt to enable the IR emitter using pre-extracted XU info.
-///
-/// This variant is used by the `Camera` drop path where the original `Quirk`
-/// reference is no longer available.
 pub fn enable_emitter_with_info(
     device_path: &str,
     xu_info: &EmitterXuInfo,
@@ -181,6 +183,14 @@ pub fn enable_emitter_with_info(
     }
 
     set_emitter_control(device_path, xu_info, xu_info.enable_value)?;
+    tracing::debug!(
+        device = device_path,
+        xu_unit = xu_info.xu_unit,
+        selector = xu_info.selector,
+        value = xu_info.enable_value,
+        refresh_ms = xu_info.refresh.map(|d| d.as_millis() as u64),
+        "IR emitter enabled via UVC XU"
+    );
     Ok(true)
 }
 
@@ -297,10 +307,12 @@ fn write_emitter_control(
 ///
 /// The owner calls [`refresh_if_due`](Self::refresh_if_due) from its frame
 /// loop, so there is no timer thread to start, stop or race with `Drop`: the
-/// emitter is re-asserted exactly while frames are being consumed, and is not
+/// emitter is re-asserted only while frames are being consumed, and is not
 /// when nobody is reading (the warm-hold window between attempts). The first
-/// call after such a gap writes immediately, which is why a camera's warmup
-/// frames matter: the first lit frame arrives a few frames after that write.
+/// call after such a gap writes immediately. On a cold open, warmup frames
+/// give the emitter and auto-exposure time to settle; warm reuse runs no
+/// warmup frames, only the stale-buffer discard (`MMAP_BUFFERS - 1` frames)
+/// before the first analyzed frame.
 ///
 /// Holds its own descriptor on the device node, opened once, so a refresh is a
 /// single ioctl rather than an open/ioctl/close.
@@ -310,14 +322,18 @@ pub struct EmitterRefresher {
     xu_info: EmitterXuInfo,
     interval: Duration,
     last_write: Instant,
+    consecutive_failures: u32,
 }
 
 impl EmitterRefresher {
-    /// Open the refresher for `device_path`, or `Ok(None)` when the quirk
-    /// configures no refresh interval. The caller has already written the
-    /// enable value once (via [`enable_emitter`]), so the first refresh is
-    /// due one interval from now.
-    pub fn new(device_path: &str, xu_info: &EmitterXuInfo) -> Result<Option<Self>, String> {
+    /// Open a refresher for `device_path` without the initial write, or
+    /// `Ok(None)` when the quirk configures no refresh interval. The first
+    /// refresh is due one interval from now.
+    ///
+    /// Test seam: it lets a test aim a refresher at a node whose ioctl always
+    /// fails. Cameras open through [`open_and_enable`](Self::open_and_enable).
+    #[cfg(test)]
+    pub(crate) fn new(device_path: &str, xu_info: &EmitterXuInfo) -> Result<Option<Self>, String> {
         let Some(interval) = xu_info.refresh else {
             return Ok(None);
         };
@@ -332,6 +348,43 @@ impl EmitterRefresher {
             xu_info: xu_info.clone(),
             interval,
             last_write: Instant::now(),
+            consecutive_failures: 0,
+        }))
+    }
+
+    /// Open `device_path` once, write the initial enable value, and keep the
+    /// open descriptor for periodic refresh if `xu_info.refresh` is set.
+    ///
+    /// Returns `Ok(None)` when the enable write succeeds and no refresh
+    /// interval is configured.
+    pub fn open_and_enable(
+        device_path: &str,
+        xu_info: &EmitterXuInfo,
+    ) -> Result<Option<Self>, String> {
+        if !Path::new(device_path).exists() {
+            return Err(format!("device not found: {device_path}"));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(device_path)
+            .map_err(|e| format!("failed to open {device_path}: {e}"))?;
+        write_emitter_control(&file, device_path, xu_info, xu_info.enable_value)?;
+        tracing::debug!(
+            device = device_path,
+            xu_unit = xu_info.xu_unit,
+            selector = xu_info.selector,
+            value = xu_info.enable_value,
+            refresh_ms = xu_info.refresh.map(|d| d.as_millis() as u64),
+            "IR emitter enabled via UVC XU"
+        );
+        Ok(xu_info.refresh.map(|interval| Self {
+            file,
+            device_path: device_path.to_string(),
+            xu_info: xu_info.clone(),
+            interval,
+            last_write: Instant::now(),
+            consecutive_failures: 0,
         }))
     }
 
@@ -341,19 +394,34 @@ impl EmitterRefresher {
         self.refresh_at(Instant::now())
     }
 
-    fn refresh_at(&mut self, now: Instant) -> Result<(), String> {
+    pub(crate) fn refresh_at(&mut self, now: Instant) -> Result<(), String> {
         if !refresh_due(self.last_write, now, self.interval) {
             return Ok(());
         }
         // Advance before the write so a failing ioctl is not retried on every
         // frame; the caller decides whether an error ends refreshing.
         self.last_write = now;
-        write_emitter_control(
+        match write_emitter_control(
             &self.file,
             &self.device_path,
             &self.xu_info,
             self.xu_info.enable_value,
-        )
+        ) {
+            Ok(()) => {
+                self.consecutive_failures = 0;
+                Ok(())
+            }
+            Err(e) => {
+                self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+                Err(e)
+            }
+        }
+    }
+
+    /// Number of consecutive failed refresh writes since the last successful
+    /// write (or creation).
+    pub(crate) fn consecutive_failures(&self) -> u32 {
+        self.consecutive_failures
     }
 }
 
@@ -507,18 +575,71 @@ mod tests {
     }
 
     #[test]
-    fn refresh_interval_is_clamped_to_the_minimum() {
+    fn zero_refresh_interval_disables_refresh() {
+        // 0 disables refresh like every other interval key in facelock, rather
+        // than clamping to the fastest cadence.
         let mut quirk = make_quirk_with_emitter();
         quirk.emitter_xu_refresh_ms = Some(0);
-        assert_eq!(
-            EmitterXuInfo::from_quirk(&quirk).unwrap().refresh,
-            Some(MIN_REFRESH_INTERVAL)
-        );
+        let info = EmitterXuInfo::from_quirk(&quirk).unwrap();
+        assert_eq!(info.refresh, None);
+    }
+
+    #[test]
+    fn refresh_interval_is_clamped_to_the_minimum() {
+        let mut quirk = make_quirk_with_emitter();
         quirk.emitter_xu_refresh_ms = Some(1);
         assert_eq!(
             EmitterXuInfo::from_quirk(&quirk).unwrap().refresh,
             Some(MIN_REFRESH_INTERVAL)
         );
+        quirk.emitter_xu_refresh_ms = Some(9);
+        assert_eq!(
+            EmitterXuInfo::from_quirk(&quirk).unwrap().refresh,
+            Some(MIN_REFRESH_INTERVAL)
+        );
+    }
+
+    #[test]
+    fn zero_unit_is_rejected() {
+        // UVC reserves bUnitID 0 as undefined.
+        let mut quirk = make_quirk_with_emitter();
+        quirk.emitter_xu_unit = Some(0);
+        assert!(EmitterXuInfo::from_quirk(&quirk).is_none());
+        assert!(
+            emitter_config_problem(&quirk)
+                .unwrap()
+                .contains("UVC reserves")
+        );
+
+        let mut guid_quirk = make_quirk_with_emitter();
+        guid_quirk.emitter_xu_guid = Some("00-abcd-1234".into());
+        assert!(EmitterXuInfo::from_quirk(&guid_quirk).is_none());
+        assert!(
+            emitter_config_problem(&guid_quirk)
+                .unwrap()
+                .contains("UVC reserves")
+        );
+    }
+
+    #[test]
+    fn zero_selector_is_rejected() {
+        // UVC reserves control selector 0 (XU_CONTROL_UNDEFINED).
+        let mut quirk = make_quirk_with_emitter();
+        quirk.emitter_xu_selector = Some(0);
+        assert!(EmitterXuInfo::from_quirk(&quirk).is_none());
+        assert!(
+            emitter_config_problem(&quirk)
+                .unwrap()
+                .contains("emitter_xu_selector is 0")
+        );
+    }
+
+    #[test]
+    fn open_and_enable_nonexistent_device_returns_error() {
+        let mut quirk = make_quirk_with_emitter();
+        quirk.emitter_xu_refresh_ms = Some(100);
+        let info = EmitterXuInfo::from_quirk(&quirk).unwrap();
+        assert!(EmitterRefresher::open_and_enable("/dev/nonexistent_camera", &info).is_err());
     }
 
     #[test]

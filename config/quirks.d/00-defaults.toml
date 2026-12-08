@@ -27,22 +27,25 @@
 #                             (v4l2loopback) node.
 #   force_ir                - treat this device as an IR camera regardless of format detection
 #   emitter_xu_unit         - UVC Extension Unit ID (the unit's bUnitID in the
-#                             camera's UVC descriptor, decimal) that carries the
-#                             IR emitter control. Needs emitter_xu_selector
+#                             camera's UVC descriptor, decimal, non-zero) that
+#                             carries the IR emitter control. Needs
+#                             emitter_xu_selector
 #   emitter_xu_selector     - UVC XU control selector for emitter toggle
+#                             (non-zero; UVC reserves 0)
 #   emitter_xu_value        - byte written to switch the emitter on (default 1,
 #                             non-zero; 0 is the off value). Set it where the
 #                             control is an intensity level and 1 is too dim
-#   emitter_xu_refresh_ms   - re-write the enable value this often (>= 10) while
-#                             the camera streams. Set it where the firmware
-#                             clears the control a few frames after each write.
-#                             Unset: write once at open
+#   emitter_xu_refresh_ms   - re-write the enable value this often while the
+#                             camera streams (positive values < 10 clamp to 10).
+#                             Set it where the firmware clears the control a few
+#                             frames after each write. Unset or 0: write once at
+#                             open
 #   emitter_xu_guid         - legacy spelling of emitter_xu_unit. NOT matched as
 #                             a GUID: only the first dash-separated segment is
 #                             read, as a HEX unit ID ("09-..." is unit 9). A full
 #                             UUID does not work. Ignored when emitter_xu_unit
 #                             is set
-#   warmup_frames          - override device.warmup_frames for this camera
+#   warmup_frames           - override device.warmup_frames for this camera
 #   format_preference       - preferred pixel format (e.g. "GREY", "Y16 ", "YUYV");
 #                             counts as IR evidence only when IR-typical and
 #                             actually advertised by the capture node
