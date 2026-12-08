@@ -3779,6 +3779,35 @@ A node that is IR only by a platform match must negotiate a mono format
 negotiated format and the quirk, and authentication fails closed. A USB-ID
 match and a mono-only format table are not subject to this gate.
 
+#### Emitter keys
+
+When `device.ir_emitter = true`, the opened node is classified IR
+(`CameraCaps::is_ir`), and the matched quirk resolves an emitter control, opening
+the camera writes the quirk's enable byte to that UVC extension unit control
+(`UVCIOC_CTRL_QUERY`, `UVC_SET_CUR`, one byte); dropping the camera writes `0`.
+The gate follows `CameraCaps::is_ir`, so a node not classified IR is left alone
+even when the quirk matches it by USB ID — a quirk matches every node of its
+device, and a unit ID can name an unrelated control on another function. A
+USB-ID quirk that combines `force_ir = true` with emitter keys can still
+classify and write to an RGB node when no sibling advertises an IR-typical
+format, so avoid `force_ir = true` on multi-node quirks whose IR node already
+classifies by format. The same gate covers the refresh and the write on drop.
+
+| Key | Contract |
+|-----|----------|
+| `emitter_xu_selector` | Required. Non-zero control selector within the unit (UVC reserves `0`). |
+| `emitter_xu_unit` | Non-zero unit ID (decimal `u8`; UVC reserves `0`). Wins over `emitter_xu_guid`. |
+| `emitter_xu_guid` | Legacy. Not a GUID match: the first dash-separated segment is the unit ID, parsed as hex `u8` (must be non-zero). Used only when `emitter_xu_unit` is absent. |
+| `emitter_xu_value` | Enable byte, default `1`. Non-zero. |
+| `emitter_xu_refresh_ms` | Optional. `0` or unset disables refresh (writes once at open). When positive, re-writes the enable byte while frames are being read once at least this many milliseconds (floor 10) have passed since the last write. Checked before every frame dequeue, including the Y16 calibration burst and its warmup top-up; there is no timer thread, so it does not run while no frame is being read. After 3 consecutive failed refreshes, logs one warning and stops refreshing for that camera. |
+
+A quirk that sets any emitter key but cannot resolve a working emitter (no
+selector, or selector `0`; neither unit nor a parseable non-zero GUID segment,
+or unit `0`; `emitter_xu_value = 0`) logs a warning when its file loads, and the
+emitter is not driven. A quirk with no emitter key is not a problem. A quirk
+using only the original keys behaves as before: one write of `1` at open, no
+refresh.
+
 ## Database Schema
 
 SQLite with WAL mode and foreign keys:

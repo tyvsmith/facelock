@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Hardware quirk keys `emitter_xu_unit`, `emitter_xu_value` and
+  `emitter_xu_refresh_ms` for IR cameras whose emitter control is an intensity
+  level, or is cleared by the firmware a few frames after each write. Existing
+  quirks keep writing `1` once at open
+- Shipped quirk for the Lenovo ThinkBook Luxvisions/Sunplus IR camera
+  (`30c9:011a`), whose emitter previously never lit and left every
+  authentication frame dark. Set `device.ir_emitter = true` to use it
+
+### Changed
+
+- IR emitter XU controls are now driven only on nodes classified as IR; a
+  local quirk whose node is not classified IR no longer drives its emitter
+
+### Fixed
+
+- A quirk whose emitter keys cannot work, such as a full UUID in
+  `emitter_xu_guid` (only its first segment is read, as the hex unit ID), now
+  logs a warning when the quirks load instead of being skipped silently
+
 ## [0.3.0] - 2026-10-27
 
 ### Changed
