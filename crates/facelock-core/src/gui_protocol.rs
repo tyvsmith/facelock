@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::Config;
+use crate::config::{
+    Config, DaemonConfig, DeviceConfig, NotificationConfig, PolkitConfig, RecognitionConfig,
+    SecurityConfig,
+};
 
 /// Request envelope sent from `facelock-gui` to `facelock-gui-helper` over stdin.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,9 +62,8 @@ pub enum HelperAction {
         content: String,
         restart_if_needed: bool,
     },
-    SaveStructuredConfig {
-        config: Config,
-        pam_policy: PamPolicySettings,
+    SaveConfigPatch {
+        patch: ConfigPatch,
         restart_if_needed: bool,
     },
     ListQuirks,
@@ -117,7 +119,29 @@ pub enum HelperAction {
     RunNativeUpgrade {
         manager: UpgradeManager,
         local_package_path: Option<String>,
+        #[serde(default)]
+        expected_sha256: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ConfigPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recognition: Option<RecognitionConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security: Option<SecurityConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon: Option<DaemonConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification: Option<NotificationConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polkit: Option<PolkitConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pam_policy: Option<PamPolicySettings>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

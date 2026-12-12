@@ -23,26 +23,29 @@ graphically without running a GUI toolkit as root.
   strongly typed JSON-RPC messages (`facelock_core::gui_protocol`), never shell
   command strings.
 
-The helper refuses symlinked configuration or quirk files, validates
-`/etc/facelock/config.toml` and `/etc/facelock/quirks.d/*.toml` before atomic
-replacement, preserves `[security.pam_policy]`, and delegates PAM, TPM, setup,
-purge, and native package upgrades through fixed-argv invocations of
-`/usr/bin/facelock`, `systemctl`, `dnf`, and `apt-get`. When the preview stops
-or the window closes, `facelock-gui` disconnects the helper and releases any
-active camera stream.
+The helper refuses symlinked configuration or quirk files, merges structured
+section patches (`SaveConfigPatch`) onto validated on-disk configuration while
+preserving `[security.pam_policy]`, refuses structured overwrites when
+`/etc/facelock/config.toml` has syntax errors, copies downloaded `.rpm`/`.deb`
+packages into a root-owned `0700` staging directory while re-verifying SHA-256
+digests, and delegates PAM, TPM, setup, purge, and native package upgrades
+through fixed-argv invocations of `/usr/bin/facelock`, `systemctl`, `dnf`, and
+`apt-get`. When the preview stops or the window closes, `facelock-gui`
+closes the helper pipe and releases any active camera stream.
 
-## Management Views
+## Management Sections
 
-| View | Managed surface |
+`facelock-gui` uses a single-screen layout designed for everyday Linux desktop
+use, keeping advanced configuration and diagnostics neatly collapsed:
+
+| Section | Managed surface |
 |---|---|
-| **Overview** | Unprivileged enrollment/capability probes, 11-section `status --json` health matrix, daemon restart/stop, `security.disabled` kill switch, and non-interactive `setup` runner |
-| **Camera & Enroll** | Live `PreviewDetectFrame` JPEG video stream with detection/similarity overlay, face enrollment, and budget-free `TestAuthenticate` calibration |
-| **Enrolled Faces** | Per-user model table (`id`, `label`, `embedder_model`, `device_id`, `key_id`), single-model removal, and user model clear |
-| **Hardware & Quirks** | V4L2 camera scan (`[IR]`/`[RGB]`, pixel formats, `modalias`/`node_name`), `[device]` tuning, and local `/etc/facelock/quirks.d/*.toml` quirk builder |
-| **Security & Config** | Structured editor for `[recognition]`, `[security]` (anti-spoofing, SSH/lid presence, device coupling, rate limits, `[security.pam_policy]`), `[daemon]`, `[notification]`, and `[polkit]`, plus a validated raw TOML editor |
-| **PAM & Lock Screen** | PAM stack inspection (`pam status --all --json`), vendor-override `shadows` indicators, `--allow-sensitive` confirmation for sensitive stacks, and Hyprlock adapter toggles |
-| **TPM, Audit & Purge** | TPM 2.0 `seal-key`/`unseal-key`/`unseal-check`/`reseal`/`pcr-baseline`, embedding `encrypt`/`decrypt`, JSONL audit viewer, snapshot image viewer, latency benchmarks, and two-step `data purge --dry-run` / `--allow-destruction` |
-| **Updates** | Channel auto-detection, release & repo checks, APT legacy-suite advisories, ONNX model SHA-256 verification against `models/manifest.toml`, SHA-256-verified direct package downloads (`MANIFEST.json`), native `dnf`/`apt-get` upgrades, and post-update daemon verification |
+| **Face Unlock** | Status summary, quick enable/pause switch (`security.disabled`), and inline guided `setup` wizard |
+| **Camera & Face Unlock** | Live `PreviewDetectFrame` camera stream with face detection box, `TestAuthenticate` unlock test, and face enrollment |
+| **Saved Faces** | Enrolled face list for the current user, single-face removal, and clear-all action |
+| **Where Face Unlock Works** | Toggle switches for common PAM services (`sudo`, `polkit-1`), Hyprlock lock-screen toggle, and an expander for custom PAM services (`pam status --all --json`) |
+| **Software Updates** | Distro channel detection, upstream release checks, release notes, ONNX model `manifest.toml` checksums, and SHA-256-verified `dnf`/`apt-get` upgrades |
+| **Advanced Settings & Diagnostics** | Collapsed expander with recognition/security tuning, V4L2 camera scan and `/etc/facelock/quirks.d/*.toml` editor, raw `config.toml` editor, daemon controls, health check, TPM 2.0 actions, unlock logs/snapshots, speed tests, and bounded data purge |
 
 ## Build & Run
 

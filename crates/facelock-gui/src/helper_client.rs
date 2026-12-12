@@ -11,7 +11,7 @@ use facelock_core::gui_protocol::{HelperAction, HelperRequest, HelperResponse};
 
 struct HelperProcess {
     child: Child,
-    stdin: ChildStdin,
+    stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
 }
 
@@ -44,16 +44,17 @@ impl HelperProcess {
         let stdout = BufReader::new(child.stdout.take().context("missing helper stdout")?);
         Ok(Self {
             child,
-            stdin,
+            stdin: Some(stdin),
             stdout,
         })
     }
 
     fn call_raw(&mut self, id: u64, action: HelperAction) -> Result<serde_json::Value> {
         let req = HelperRequest { id, action };
-        serde_json::to_writer(&mut self.stdin, &req)?;
-        writeln!(&mut self.stdin)?;
-        self.stdin.flush()?;
+        let stdin = self.stdin.as_mut().context("helper stdin closed")?;
+        serde_json::to_writer(&mut *stdin, &req)?;
+        writeln!(&mut *stdin)?;
+        stdin.flush()?;
 
         let mut line = String::new();
         let bytes = self.stdout.read_line(&mut line)?;
@@ -83,8 +84,21 @@ impl HelperProcess {
 
 impl Drop for HelperProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // Close stdin first so pkexec/helper sees EOF and exits cleanly, since
+        // an unprivileged caller cannot signal a root-owned pkexec child directly.
+        drop(self.stdin.take());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) | Err(_) => return,
+                Ok(None) if std::time::Instant::now() >= deadline => {
+                    let _ = self.child.kill();
+                    let _ = self.child.try_wait();
+                    return;
+                }
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
+            }
+        }
     }
 }
 

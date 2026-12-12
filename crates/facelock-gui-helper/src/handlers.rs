@@ -1,14 +1,17 @@
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use nix::unistd::Uid;
+use sha2::{Digest, Sha256};
 
 use facelock_core::Config;
 use facelock_core::config::DaemonMode;
-use facelock_core::fs_security::is_symlink;
+use facelock_core::fs_security::{is_symlink, open_no_follow};
 use facelock_core::gui_protocol::{
     BenchOperation, CommandOutput, EnrollOutcome, HelperAction, HelperPingInfo, PreviewFaceDto,
     PreviewFramePayload, SaveConfigOutcome, TestAuthOutcome, TpmOperation, UpgradeManager,
@@ -282,15 +285,13 @@ pub fn dispatch(action: HelperAction) -> Result<serde_json::Value> {
             Ok(serde_json::to_value(outcome)?)
         }
 
-        HelperAction::SaveStructuredConfig {
-            config,
-            pam_policy,
+        HelperAction::SaveConfigPatch {
+            patch,
             restart_if_needed,
         } => {
-            let rendered = fs_ops::render_structured_config(&config, &pam_policy)?;
-            let outcome: SaveConfigOutcome = fs_ops::save_raw_config_at(
+            let outcome: SaveConfigOutcome = fs_ops::save_config_patch_at(
                 Path::new(paths::DEFAULT_CONFIG_PATH),
-                &rendered,
+                patch,
                 restart_daemon_cli,
                 restart_if_needed,
             )?;
@@ -537,21 +538,30 @@ pub fn dispatch(action: HelperAction) -> Result<serde_json::Value> {
         HelperAction::RunNativeUpgrade {
             manager,
             local_package_path,
-        } => run_native_upgrade(manager, local_package_path.as_deref()),
+            expected_sha256,
+        } => run_native_upgrade(
+            manager,
+            local_package_path.as_deref(),
+            expected_sha256.as_deref(),
+        ),
     }
 }
 
 fn run_native_upgrade(
     manager: UpgradeManager,
     local_package_path: Option<&str>,
+    expected_sha256: Option<&str>,
 ) -> Result<serde_json::Value> {
+    let (_staged_dir, staged_path);
     let out = match (manager, local_package_path) {
         (UpgradeManager::Dnf, None) => {
             run_fixed_command(Path::new("/usr/bin/dnf"), &["upgrade", "-y", "facelock"])?
         }
         (UpgradeManager::Dnf, Some(pkg)) => {
-            validate_local_package(pkg, ".rpm")?;
-            run_fixed_command(Path::new("/usr/bin/dnf"), &["install", "-y", pkg])?
+            let (dir, path) = stage_and_verify_local_package(pkg, ".rpm", expected_sha256)?;
+            _staged_dir = dir;
+            staged_path = path.display().to_string();
+            run_fixed_command(Path::new("/usr/bin/dnf"), &["install", "-y", &staged_path])?
         }
         (UpgradeManager::Apt, None) => {
             let upd = run_fixed_command(Path::new("/usr/bin/apt-get"), &["update"])?;
@@ -564,8 +574,10 @@ fn run_native_upgrade(
             )?
         }
         (UpgradeManager::Apt, Some(pkg)) => {
-            validate_local_package(pkg, ".deb")?;
-            run_fixed_command(Path::new("/usr/bin/apt-get"), &["install", "-y", pkg])?
+            let (dir, path) = stage_and_verify_local_package(pkg, ".deb", expected_sha256)?;
+            _staged_dir = dir;
+            staged_path = path.display().to_string();
+            run_fixed_command(Path::new("/usr/bin/apt-get"), &["install", "-y", &staged_path])?
         }
     };
 
@@ -576,6 +588,16 @@ fn run_native_upgrade(
     Ok(serde_json::to_value(out)?)
 }
 
+fn allowed_source_uids() -> Vec<u32> {
+    let mut uids = vec![0, Uid::effective().as_raw(), Uid::current().as_raw()];
+    if let Ok(pk_uid) = std::env::var("PKEXEC_UID")
+        && let Ok(parsed) = pk_uid.trim().parse::<u32>()
+    {
+        uids.push(parsed);
+    }
+    uids
+}
+
 fn validate_local_package(raw: &str, ext: &str) -> Result<()> {
     let p = Path::new(raw);
     if !p.is_absolute() || !raw.ends_with(ext) || raw.contains("..") {
@@ -584,11 +606,91 @@ fn validate_local_package(raw: &str, ext: &str) -> Result<()> {
     if is_symlink(p) {
         bail!("refusing symlinked package path: {raw:?}");
     }
-    let meta = fs::metadata(p).with_context(|| format!("missing package file {raw}"))?;
+    let parent = p.parent().context("package path has no parent directory")?;
+    if is_symlink(parent) {
+        bail!("refusing symlinked package directory: {}", parent.display());
+    }
+    let parent_meta =
+        fs::symlink_metadata(parent).with_context(|| format!("missing directory {}", parent.display()))?;
+    if !parent_meta.is_dir() {
+        bail!("package parent is not a directory: {}", parent.display());
+    }
+    let allowed = allowed_source_uids();
+    if !allowed.contains(&parent_meta.uid()) {
+        bail!("refusing package directory owned by untrusted uid {}", parent_meta.uid());
+    }
+    if (parent_meta.permissions().mode() & 0o022) != 0 {
+        bail!("refusing group/world-writable package directory: {}", parent.display());
+    }
+
+    let meta = fs::symlink_metadata(p).with_context(|| format!("missing package file {raw}"))?;
     if !meta.is_file() {
         bail!("package path is not a regular file: {raw}");
     }
+    if !allowed.contains(&meta.uid()) {
+        bail!("refusing package file owned by untrusted uid {}", meta.uid());
+    }
+    if (meta.permissions().mode() & 0o022) != 0 {
+        bail!("refusing group/world-writable package file: {raw}");
+    }
     Ok(())
+}
+
+/// Copy a validated user-staged package into a root-owned `0700` staging directory
+/// and verify its SHA-256 digest before returning the staging path for installation.
+fn stage_and_verify_local_package(
+    raw: &str,
+    ext: &str,
+    expected_sha256: Option<&str>,
+) -> Result<(tempfile::TempDir, PathBuf)> {
+    let expected = expected_sha256
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("expected SHA-256 digest is required for local package installs")?;
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("invalid expected SHA-256 digest");
+    }
+
+    validate_local_package(raw, ext)?;
+    let src_path = Path::new(raw);
+    let safe_name = src_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("invalid package filename")?;
+
+    let mut src = open_no_follow(src_path)
+        .with_context(|| format!("failed to open package without following symlinks: {raw}"))?;
+    let staged_dir = tempfile::Builder::new()
+        .prefix("facelock-root-pkg-")
+        .tempdir()
+        .context("failed to create root staging directory")?;
+    let staged_path = staged_dir.path().join(safe_name);
+    let mut dst = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged_path)
+        .context("failed to create staged package copy")?;
+
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = src.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        dst.write_all(&buf[..n])?;
+    }
+    dst.sync_all()?;
+
+    let actual_sha: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if !actual_sha.eq_ignore_ascii_case(expected) {
+        bail!(
+            "re-verified SHA-256 mismatch for staged package: expected {expected}, got {actual_sha}"
+        );
+    }
+
+    Ok((staged_dir, staged_path))
 }
 
 fn restart_daemon_cli() -> Result<()> {
@@ -633,5 +735,39 @@ mod tests {
         assert!(validate_local_package("relative.rpm", ".rpm").is_err());
         assert!(validate_local_package("/tmp/../etc/foo.rpm", ".rpm").is_err());
         assert!(validate_local_package("/tmp/wrong.deb", ".rpm").is_err());
+    }
+
+    #[test]
+    fn stage_and_verify_enforces_mode_and_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = dir.path().join("facelock.rpm");
+        fs::write(&pkg, b"rpm-payload").unwrap();
+        let expected: String = Sha256::digest(b"rpm-payload")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        // Missing or mismatched digest rejected
+        let pkg_str = pkg.to_str().unwrap();
+        assert!(stage_and_verify_local_package(pkg_str, ".rpm", None).is_err());
+        assert!(stage_and_verify_local_package(pkg_str, ".rpm", Some("short")).is_err());
+        let wrong = "0".repeat(64);
+        assert!(stage_and_verify_local_package(pkg_str, ".rpm", Some(&wrong)).is_err());
+
+        // Group/world-writable dir or file rejected
+        fs::set_permissions(&pkg, fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(stage_and_verify_local_package(pkg_str, ".rpm", Some(&expected)).is_err());
+        fs::set_permissions(&pkg, fs::Permissions::from_mode(0o600)).unwrap();
+
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(stage_and_verify_local_package(pkg_str, ".rpm", Some(&expected)).is_err());
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+
+        // Private directory + private file + valid SHA-256 succeeds and returns root-staged copy
+        let (staged_dir, staged_path) =
+            stage_and_verify_local_package(pkg_str, ".rpm", Some(&expected)).unwrap();
+        assert!(staged_path.starts_with(staged_dir.path()));
+        assert_ne!(staged_path, pkg);
+        assert_eq!(fs::read(&staged_path).unwrap(), b"rpm-payload");
     }
 }

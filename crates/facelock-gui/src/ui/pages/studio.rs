@@ -12,55 +12,114 @@ use facelock_core::gui_protocol::{
 
 use crate::probes;
 use crate::ui::widgets::{
-    AppCtx, BannerKind, make_card, make_page_scroll, page_header, run_bg, section_label,
-    setting_row,
+    AppCtx, BannerKind, append_row, group_title, icon_button, make_group, run_bg,
 };
 
-pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
-    let root = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
-    root.append(&page_header(
-        "Live Camera Studio, Enrollment & Test",
-        "Inspect real-time detection overlays, enroll new face angles, and calibrate similarity thresholds without consuming rate-limit budget.",
-    ));
+pub fn build_section(ctx: &AppCtx) -> gtk4::Box {
+    let section = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    section.append(&group_title("Camera & Face Unlock"));
 
-    // Preview card
-    let preview_card = make_card();
-    preview_card.append(&section_label("Live Daemon Preview (PreviewDetectFrame)"));
+    let group = make_group();
 
-    let preview_ctrl = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    let user_entry = gtk4::Entry::builder()
-        .text(&probes::current_username())
-        .width_chars(16)
+    let preview_wrap = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+
+    // Aspect-adaptive viewport that stays compact & light-themed when idle (no black slab)
+    let aspect_frame = gtk4::AspectFrame::builder()
+        .xalign(0.5)
+        .yalign(0.5)
+        .ratio(16.0 / 9.0)
+        .obey_child(false)
+        .hexpand(true)
         .build();
-    let btn_start = gtk4::Button::with_label("Start Live Preview");
-    btn_start.add_css_class("suggested-btn");
-    let btn_stop = gtk4::Button::with_label("Stop & Release Camera");
-    btn_stop.set_sensitive(false);
-    let fps_lbl = gtk4::Label::new(Some("Idle"));
-    fps_lbl.set_hexpand(true);
-    fps_lbl.set_halign(gtk4::Align::End);
-    fps_lbl.add_css_class("facelock-subtitle");
+    aspect_frame.set_height_request(150);
 
-    preview_ctrl.append(&gtk4::Label::new(Some("Target user:")));
-    preview_ctrl.append(&user_entry);
-    preview_ctrl.append(&btn_start);
-    preview_ctrl.append(&btn_stop);
-    preview_ctrl.append(&fps_lbl);
-    preview_card.append(&preview_ctrl);
+    let preview_frame = gtk4::Overlay::new();
+    preview_frame.add_css_class("preview-frame");
+    preview_frame.set_overflow(gtk4::Overflow::Hidden);
+    preview_frame.set_hexpand(true);
+    preview_frame.set_vexpand(true);
 
-    let overlay = gtk4::Overlay::new();
+    let placeholder = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    placeholder.set_halign(gtk4::Align::Center);
+    placeholder.set_valign(gtk4::Align::Center);
+    let cam_icon = gtk4::Image::from_icon_name("camera-web-symbolic");
+    cam_icon.set_pixel_size(32);
+    cam_icon.add_css_class("preview-placeholder");
+    let ph_lbl = gtk4::Label::new(Some("Camera is off — click Start Camera to preview"));
+    ph_lbl.add_css_class("preview-placeholder");
+    placeholder.append(&cam_icon);
+    placeholder.append(&ph_lbl);
+
     let picture = gtk4::Picture::builder()
-        .height_request(360)
+        .content_fit(gtk4::ContentFit::Contain)
         .can_shrink(true)
+        .hexpand(true)
+        .vexpand(true)
         .build();
     let draw_area = gtk4::DrawingArea::builder()
         .hexpand(true)
         .vexpand(true)
         .build();
-    overlay.set_child(Some(&picture));
-    overlay.add_overlay(&draw_area);
-    preview_card.append(&overlay);
-    root.append(&preview_card);
+
+    preview_frame.set_child(Some(&picture));
+    preview_frame.add_overlay(&draw_area);
+    preview_frame.add_overlay(&placeholder);
+    aspect_frame.set_child(Some(&preview_frame));
+    preview_wrap.append(&aspect_frame);
+
+    // Camera action bar (balanced buttons, never overflows)
+    let ctrl_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let btn_start = icon_button("media-playback-start-symbolic", "Start Camera");
+    btn_start.add_css_class("suggested-action");
+    let btn_stop = icon_button("media-playback-stop-symbolic", "Stop");
+    btn_stop.set_sensitive(false);
+    let btn_test = icon_button("security-high-symbolic", "Test Unlock");
+
+    let status_lbl = gtk4::Label::new(Some("Idle"));
+    status_lbl.set_hexpand(true);
+    status_lbl.set_halign(gtk4::Align::End);
+    status_lbl.add_css_class("facelock-subtitle");
+
+    ctrl_row.append(&btn_start);
+    ctrl_row.append(&btn_stop);
+    ctrl_row.append(&btn_test);
+    ctrl_row.append(&status_lbl);
+    preview_wrap.append(&ctrl_row);
+
+    let sim_bar = gtk4::ProgressBar::builder()
+        .show_text(true)
+        .text("Click Test Unlock to verify recognition")
+        .build();
+    preview_wrap.append(&sim_bar);
+    append_row(&group, &preview_wrap);
+
+    // Simple Add Face row
+    let enroll_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    let enroll_info = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    enroll_info.set_hexpand(true);
+    let e_title = gtk4::Label::new(Some("Add a New Face"));
+    e_title.set_halign(gtk4::Align::Start);
+    let e_sub = gtk4::Label::new(Some("Look steadily at the camera while Facelock saves your face"));
+    e_sub.set_halign(gtk4::Align::Start);
+    e_sub.set_wrap(true);
+    e_sub.add_css_class("facelock-subtitle");
+    enroll_info.append(&e_title);
+    enroll_info.append(&e_sub);
+
+    let label_entry = gtk4::Entry::builder()
+        .placeholder_text("Label (optional)")
+        .width_chars(14)
+        .valign(gtk4::Align::Center)
+        .build();
+    let btn_enroll = icon_button("list-add-symbolic", "Add Face");
+    btn_enroll.add_css_class("suggested-action");
+
+    enroll_row.append(&enroll_info);
+    enroll_row.append(&label_entry);
+    enroll_row.append(&btn_enroll);
+    append_row(&group, &enroll_row);
+
+    section.append(&group);
 
     let latest_faces: Rc<RefCell<Vec<PreviewFaceDto>>> = Rc::new(RefCell::new(Vec::new()));
     let latest_dims: Rc<Cell<(i32, i32)>> = Rc::new(Cell::new((640, 480)));
@@ -94,11 +153,10 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
             cr.rectangle(rx, ry, rw, rh);
             let _ = cr.stroke();
 
+            let pct = (face.similarity * 100.0).clamp(0.0, 100.0);
             let label = format!(
-                "{} | sim {:.2} | det {:.2}",
-                if face.recognized { "MATCH" } else { "UNKNOWN" },
-                face.similarity,
-                face.confidence
+                "{} ({pct:.0}%)",
+                if face.recognized { "Matched" } else { "Unknown" }
             );
             cr.set_font_size(13.0);
             cr.move_to(rx, (ry - 6.0).max(14.0));
@@ -106,62 +164,42 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
         }
     });
 
-    // Enrollment + Calibration Row
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
-    row.set_homogeneous(true);
+    let reset_preview_ui = {
+        let af = aspect_frame.clone();
+        let ph = placeholder.clone();
+        let pic = picture.clone();
+        let lf = latest_faces.clone();
+        let da = draw_area.clone();
+        let st = status_lbl.clone();
+        let bs = btn_start.clone();
+        let bp = btn_stop.clone();
+        move || {
+            bs.set_sensitive(true);
+            bp.set_sensitive(false);
+            af.set_height_request(150);
+            af.set_ratio(16.0 / 9.0);
+            ph.set_visible(true);
+            pic.set_paintable(gtk4::gdk::Paintable::NONE);
+            lf.borrow_mut().clear();
+            da.queue_draw();
+            st.set_text("Idle");
+        }
+    };
 
-    // Guided Enrollment Card
-    let enroll_card = make_card();
-    enroll_card.append(&section_label("Enroll New Face Model"));
-    let label_entry = gtk4::Entry::builder()
-        .placeholder_text("e.g. desk, glasses, laptop")
-        .build();
-    let skip_setup_sw = gtk4::Switch::new();
-    enroll_card.append(&setting_row("Model Label", "Optional label (defaults to date)", &label_entry));
-    enroll_card.append(&setting_row("Skip Setup Marker Check", "Useful when testing custom dev configs", &skip_setup_sw));
-    let btn_enroll = gtk4::Button::with_label("Capture & Enroll Face");
-    btn_enroll.add_css_class("suggested-btn");
-    let enroll_out = gtk4::Label::new(Some("Look steadily at the IR camera when enrolling."));
-    enroll_out.set_halign(gtk4::Align::Start);
-    enroll_out.set_wrap(true);
-    enroll_out.add_css_class("facelock-subtitle");
-    enroll_card.append(&btn_enroll);
-    enroll_card.append(&enroll_out);
-    row.append(&enroll_card);
-
-    // Calibration / Test Card
-    let test_card = make_card();
-    test_card.append(&section_label("Recognition Calibration (TestAuthenticate)"));
-    let sim_bar = gtk4::ProgressBar::builder()
-        .show_text(true)
-        .text("No test run yet")
-        .build();
-    let btn_test = gtk4::Button::with_label("Run Recognition Test");
-    let test_out = gtk4::Label::new(Some(
-        "TestAuthenticate runs all security checks except SSH/lid aborts and never consumes rate-limit budget.",
-    ));
-    test_out.set_halign(gtk4::Align::Start);
-    test_out.set_wrap(true);
-    test_out.add_css_class("facelock-subtitle");
-    test_card.append(&sim_bar);
-    test_card.append(&btn_test);
-    test_card.append(&test_out);
-    row.append(&test_card);
-
-    root.append(&row);
-
-    // Wire Preview Loop
+    // Start Preview
     let ctx_prev = ctx.clone();
     let r_start = running.clone();
     let inf_start = in_flight.clone();
     let bs_start = btn_start.clone();
     let bp_start = btn_stop.clone();
-    let ue_start = user_entry.clone();
+    let af_start = aspect_frame.clone();
     let pic_start = picture.clone();
     let da_start = draw_area.clone();
+    let ph_start = placeholder.clone();
     let lf_start = latest_faces.clone();
     let ld_start = latest_dims.clone();
-    let fps_start = fps_lbl.clone();
+    let st_start = status_lbl.clone();
+    let rst_err = reset_preview_ui.clone();
 
     btn_start.connect_clicked(move |_| {
         if r_start.get() {
@@ -170,19 +208,20 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
         r_start.set(true);
         bs_start.set_sensitive(false);
         bp_start.set_sensitive(true);
-        ctx_prev.set_status("Starting live camera preview...", BannerKind::Info);
+        st_start.set_text("Starting...");
+        ctx_prev.set_status("Starting camera preview...", BannerKind::Info);
 
         let r_tick = r_start.clone();
         let inf_tick = inf_start.clone();
         let ctx_tick = ctx_prev.clone();
-        let ue_tick = ue_start.clone();
+        let af_tick = af_start.clone();
         let pic_tick = pic_start.clone();
         let da_tick = da_start.clone();
+        let ph_tick = ph_start.clone();
         let lf_tick = lf_start.clone();
         let ld_tick = ld_start.clone();
-        let fps_tick = fps_start.clone();
-        let bs_err = bs_start.clone();
-        let bp_err = bp_start.clone();
+        let st_tick = st_start.clone();
+        let rst_tick = rst_err.clone();
 
         glib::timeout_add_local(Duration::from_millis(80), move || {
             if !r_tick.get() {
@@ -193,18 +232,19 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
             }
             inf_tick.set(true);
             let helper = ctx_tick.helper.clone();
-            let user = ue_tick.text().to_string();
+            let user = probes::current_username();
 
             let inf_done = inf_tick.clone();
             let r_done = r_tick.clone();
             let ctx_done = ctx_tick.clone();
+            let af_done = af_tick.clone();
             let pic_done = pic_tick.clone();
             let da_done = da_tick.clone();
+            let ph_done = ph_tick.clone();
             let lf_done = lf_tick.clone();
             let ld_done = ld_tick.clone();
-            let fps_done = fps_tick.clone();
-            let bs_done = bs_err.clone();
-            let bp_done = bp_err.clone();
+            let st_done = st_tick.clone();
+            let rst_done = rst_tick.clone();
 
             run_bg(
                 move || helper.call::<PreviewFramePayload>(HelperAction::PreviewFrame { user }),
@@ -220,19 +260,26 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
                                 && let Ok(tex) =
                                     gtk4::gdk::Texture::from_bytes(&glib::Bytes::from(&bytes))
                             {
-                                ld_done.set((tex.width(), tex.height()));
+                                let w = tex.width();
+                                let h = tex.height();
+                                if w > 0 && h > 0 {
+                                    let ratio = (w as f32 / h as f32).clamp(0.5, 3.0);
+                                    af_done.set_ratio(ratio);
+                                    af_done.set_height_request((420.0 / ratio).round().clamp(240.0, 460.0) as i32);
+                                }
+                                ph_done.set_visible(false);
+                                ld_done.set((w, h));
                                 pic_done.set_paintable(Some(&tex));
                             }
                             let n = payload.faces.len();
                             *lf_done.borrow_mut() = payload.faces;
                             da_done.queue_draw();
-                            fps_done.set_text(&format!("Streaming ({n} face(s))"));
+                            st_done.set_text(&format!("Live ({n} face{})", if n == 1 { "" } else { "s" }));
                         }
                         Err(e) => {
                             r_done.set(false);
-                            bs_done.set_sensitive(true);
-                            bp_done.set_sensitive(false);
-                            fps_done.set_text("Stopped");
+                            rst_done();
+                            st_done.set_text("Stopped");
                             ctx_done.set_status(&format!("Preview stopped: {e}"), BannerKind::Error);
                         }
                     }
@@ -242,95 +289,79 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
         });
     });
 
+    // Stop Preview
     let ctx_stop = ctx.clone();
     let r_stop = running.clone();
-    let bs_stop = btn_start.clone();
-    let bp_stop = btn_stop.clone();
-    let fps_stop = fps_lbl.clone();
+    let rst_stop = reset_preview_ui.clone();
     btn_stop.connect_clicked(move |_| {
         r_stop.set(false);
-        bs_stop.set_sensitive(true);
-        bp_stop.set_sensitive(false);
-        fps_stop.set_text("Idle");
+        rst_stop();
         let helper = ctx_stop.helper.clone();
         let ctx2 = ctx_stop.clone();
         run_bg(
             move || helper.call_json(HelperAction::ReleaseCamera),
-            move |_| ctx2.set_status("Camera released.", BannerKind::Ok),
+            move |_| ctx2.set_status("Camera stopped.", BannerKind::Ok),
         );
     });
 
-    // Wire Enroll (stops preview first if running)
+    // Enroll Face
     let ctx_enr = ctx.clone();
     let r_enr = running.clone();
-    let ue_enr = user_entry.clone();
     let le_enr = label_entry.clone();
-    let ss_enr = skip_setup_sw.clone();
-    let eo_enr = enroll_out.clone();
-    let bs_enr = btn_start.clone();
-    let bp_enr = btn_stop.clone();
+    let rst_enr = reset_preview_ui.clone();
     btn_enroll.connect_clicked(move |btn| {
         if r_enr.get() {
             r_enr.set(false);
-            bs_enr.set_sensitive(true);
-            bp_enr.set_sensitive(false);
+            rst_enr();
         }
         btn.set_sensitive(false);
         let btn_ref = btn.clone();
         let ctx2 = ctx_enr.clone();
-        let eo2 = eo_enr.clone();
         let helper = ctx_enr.helper.clone();
-        let user = ue_enr.text().to_string();
+        let user = probes::current_username();
         let label = Some(le_enr.text().trim().to_string()).filter(|s| !s.is_empty());
-        let skip_setup_check = ss_enr.is_active();
-        ctx_enr.set_status("Capturing face frames for enrollment...", BannerKind::Info);
+        let le2 = le_enr.clone();
+        ctx_enr.set_status("Look at the camera — capturing your face...", BannerKind::Info);
 
         run_bg(
             move || {
                 helper.call::<EnrollOutcome>(HelperAction::Enroll {
                     user,
                     label,
-                    skip_setup_check,
+                    skip_setup_check: false,
                 })
             },
             move |res| {
                 btn_ref.set_sensitive(true);
                 match res {
                     Ok(out) => {
-                        eo2.set_text(&out.output);
+                        le2.set_text("");
+                        ctx2.notify_enrolled_changed();
                         ctx2.set_status(&out.output, BannerKind::Ok);
                     }
-                    Err(e) => {
-                        eo2.set_text(&format!("Error: {e}"));
-                        ctx2.set_status(&format!("Enrollment failed: {e}"), BannerKind::Error);
-                    }
+                    Err(e) => ctx2.set_status(&format!("Could not add face: {e}"), BannerKind::Error),
                 }
             },
         );
     });
 
-    // Wire TestAuthenticate
+    // Test Unlock
     let ctx_tst = ctx.clone();
     let r_tst = running.clone();
-    let ue_tst = user_entry.clone();
     let sb_tst = sim_bar.clone();
-    let to_tst = test_out.clone();
-    let bs_tst = btn_start.clone();
-    let bp_tst = btn_stop.clone();
+    let rst_tst = reset_preview_ui.clone();
     btn_test.connect_clicked(move |btn| {
         if r_tst.get() {
             r_tst.set(false);
-            bs_tst.set_sensitive(true);
-            bp_tst.set_sensitive(false);
+            rst_tst();
         }
         btn.set_sensitive(false);
         let btn_ref = btn.clone();
         let ctx2 = ctx_tst.clone();
         let sb2 = sb_tst.clone();
-        let to2 = to_tst.clone();
         let helper = ctx_tst.helper.clone();
-        let user = ue_tst.text().to_string();
-        ctx_tst.set_status("Running recognition test...", BannerKind::Info);
+        let user = probes::current_username();
+        ctx_tst.set_status("Testing face recognition...", BannerKind::Info);
 
         run_bg(
             move || helper.call::<TestAuthOutcome>(HelperAction::TestAuth { user }),
@@ -340,8 +371,9 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
                     Ok(out) => {
                         let frac = out.similarity.clamp(0.0, 1.0);
                         sb2.set_fraction(frac);
-                        sb2.set_text(Some(&format!("Similarity: {:.3}", out.similarity)));
-                        to2.set_text(&out.output);
+                        let pct = frac * 100.0;
+                        let verb = if out.matched { "Matched" } else { "Not matched" };
+                        sb2.set_text(Some(&format!("{verb} ({pct:.0}% match score)")));
                         let kind = if out.matched {
                             BannerKind::Ok
                         } else {
@@ -349,14 +381,11 @@ pub fn build(ctx: &AppCtx) -> gtk4::ScrolledWindow {
                         };
                         ctx2.set_status(&out.output, kind);
                     }
-                    Err(e) => {
-                        to2.set_text(&format!("Error: {e}"));
-                        ctx2.set_status(&format!("Test failed: {e}"), BannerKind::Error);
-                    }
+                    Err(e) => ctx2.set_status(&format!("Test failed: {e}"), BannerKind::Error),
                 }
             },
         );
     });
 
-    make_page_scroll(&root)
+    section
 }

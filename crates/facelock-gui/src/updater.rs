@@ -409,11 +409,15 @@ fn match_release_asset(
 }
 
 /// Download and SHA-256 verify a direct package asset against `MANIFEST.json`.
+///
+/// Stages the package inside a private `0700` temporary directory (`create_new`)
+/// and returns `(path, expected_sha256)` so the privileged helper copies it into
+/// a root-owned directory and re-verifies the digest before installing.
 pub fn download_and_verify_package(
     asset_url: &str,
     asset_name: &str,
     manifest_url: &str,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, String)> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .build()
@@ -451,13 +455,20 @@ pub fn download_and_verify_package(
         .file_name()
         .and_then(|n| n.to_str())
         .context("invalid asset filename")?;
-    let dest_dir = std::env::temp_dir().join(format!("facelock-update-{}", std::process::id()));
-    fs::create_dir_all(&dest_dir)?;
-    let dest = dest_dir.join(safe_name);
-    let mut f = fs::File::create(&dest)?;
+    let dest_dir = tempfile::Builder::new()
+        .prefix("facelock-update-")
+        .tempdir()
+        .context("failed to create private staging directory")?;
+    let dest = dest_dir.path().join(safe_name);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&dest)
+        .context("failed to create staged package file")?;
     f.write_all(&bytes)?;
     f.sync_all()?;
-    Ok(dest)
+    let _ = dest_dir.keep();
+    Ok((dest, expected_sha))
 }
 
 fn find_manifest_sha(manifest: &serde_json::Value, asset_name: &str) -> Option<String> {

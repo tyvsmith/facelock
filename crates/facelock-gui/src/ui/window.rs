@@ -2,7 +2,7 @@ use gtk4::prelude::*;
 
 use crate::helper_client::HelperClient;
 use crate::ui::pages;
-use crate::ui::widgets::{AppCtx, BannerKind, make_pill};
+use crate::ui::widgets::{AppCtx, BannerKind, icon_button};
 
 pub fn build_window(app: &gtk4::Application) {
     let provider = gtk4::CssProvider::new();
@@ -17,22 +17,32 @@ pub fn build_window(app: &gtk4::Application) {
 
     let window = gtk4::ApplicationWindow::builder()
         .application(app)
-        .title("Facelock Control Center")
-        .default_width(1120)
-        .default_height(740)
+        .title("Facelock")
+        .default_width(860)
+        .default_height(840)
         .build();
 
     let header = gtk4::HeaderBar::new();
     let title_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let app_icon = gtk4::Image::from_icon_name("auth-face-symbolic");
     let title_lbl = gtk4::Label::new(Some("Facelock"));
     title_lbl.add_css_class("facelock-section-title");
+    title_box.append(&app_icon);
     title_box.append(&title_lbl);
     header.set_title_widget(Some(&title_box));
 
-    let admin_badge = make_pill("Admin Session: Locked", "pill-warn");
-    let btn_lock_admin = gtk4::Button::with_label("Lock Admin Session");
-    header.pack_end(&btn_lock_admin);
-    header.pack_end(&admin_badge);
+    let refresh_btn = gtk4::Button::from_icon_name("view-refresh-symbolic");
+    refresh_btn.set_tooltip_text(Some("Refresh status"));
+    refresh_btn.add_css_class("flat");
+    refresh_btn.add_css_class("header-compact");
+
+    let lock_admin_btn = icon_button("system-lock-screen-symbolic", "Lock Admin");
+    lock_admin_btn.set_tooltip_text(Some("Close elevated administrator session"));
+    lock_admin_btn.add_css_class("header-compact");
+    lock_admin_btn.set_visible(false);
+
+    header.pack_start(&refresh_btn);
+    header.pack_end(&lock_admin_btn);
     window.set_titlebar(Some(&header));
 
     let banner_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
@@ -42,73 +52,38 @@ pub fn build_window(app: &gtk4::Application) {
     banner_label.set_halign(gtk4::Align::Start);
     banner_label.set_hexpand(true);
     banner_label.set_wrap(true);
-    let banner_close = gtk4::Button::with_label("Dismiss");
+    let banner_close = gtk4::Button::with_label("Close");
+    banner_close.add_css_class("flat");
     banner_box.append(&banner_label);
     banner_box.append(&banner_close);
 
-    let ctx = AppCtx {
-        helper: HelperClient::new(),
-        window: window.clone(),
-        banner_box: banner_box.clone(),
-        banner_label: banner_label.clone(),
-        admin_badge: admin_badge.clone(),
-    };
+    let ctx = AppCtx::new(
+        HelperClient::new(),
+        window.clone(),
+        banner_box.clone(),
+        banner_label.clone(),
+        lock_admin_btn.clone(),
+    );
 
     let ctx_dismiss = ctx.clone();
     banner_close.connect_clicked(move |_| ctx_dismiss.clear_status());
 
-    let ctx_lock = ctx.clone();
-    btn_lock_admin.connect_clicked(move |_| {
-        ctx_lock.helper.disconnect();
-        ctx_lock.refresh_admin_badge();
-        ctx_lock.set_status("Administrator session closed.", BannerKind::Info);
+    let ctx_ref = ctx.clone();
+    refresh_btn.connect_clicked(move |_| {
+        ctx_ref.notify_refresh();
+        ctx_ref.set_status("Status refreshed.", BannerKind::Ok);
     });
 
-    let stack = gtk4::Stack::builder()
-        .hexpand(true)
-        .vexpand(true)
-        .transition_type(gtk4::StackTransitionType::Crossfade)
-        .build();
-
-    stack.add_titled(&pages::dashboard::build(&ctx), Some("dashboard"), "Overview");
-    stack.add_titled(&pages::studio::build(&ctx), Some("studio"), "Camera & Enroll");
-    stack.add_titled(&pages::models::build(&ctx), Some("models"), "Enrolled Faces");
-    stack.add_titled(
-        &pages::camera_quirks::build(&ctx),
-        Some("cameras"),
-        "Hardware & Quirks",
-    );
-    stack.add_titled(
-        &pages::security_config::build(&ctx),
-        Some("security"),
-        "Security & Config",
-    );
-    stack.add_titled(
-        &pages::pam_desktop::build(&ctx),
-        Some("pam"),
-        "PAM & Lock Screen",
-    );
-    stack.add_titled(
-        &pages::tpm_audit::build(&ctx),
-        Some("tpm"),
-        "TPM, Audit & Purge",
-    );
-    stack.add_titled(&pages::updates::build(&ctx), Some("updates"), "Updates");
-
-    let sidebar = gtk4::StackSidebar::builder()
-        .stack(&stack)
-        .width_request(210)
-        .build();
-    sidebar.add_css_class("facelock-sidebar");
-
-    let body = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    body.set_vexpand(true);
-    body.append(&sidebar);
-    body.append(&stack);
+    let ctx_lock = ctx.clone();
+    lock_admin_btn.connect_clicked(move |_| {
+        ctx_lock.helper.disconnect();
+        ctx_lock.refresh_admin_badge();
+        ctx_lock.set_status("Administrator session locked.", BannerKind::Info);
+    });
 
     let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     outer.append(&banner_box);
-    outer.append(&body);
+    outer.append(&pages::home::build(&ctx));
 
     window.set_child(Some(&outer));
 

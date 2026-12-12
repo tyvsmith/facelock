@@ -10,8 +10,8 @@ use base64::Engine as _;
 use facelock_core::config::Config;
 use facelock_core::fs_security::{create_new_file, ensure_dir, ensure_mode, is_symlink, open_no_follow, sync_parent_dir};
 use facelock_core::gui_protocol::{
-    AuditLogPayload, ConfigSnapshot, PamPolicySettings, QuirkFileEntry, SaveConfigOutcome,
-    SnapshotFileInfo, SnapshotImagePayload, SnapshotListPayload,
+    AuditLogPayload, ConfigPatch, ConfigSnapshot, PamPolicySettings, QuirkFileEntry,
+    SaveConfigOutcome, SnapshotFileInfo, SnapshotImagePayload, SnapshotListPayload,
 };
 use facelock_core::paths;
 
@@ -300,6 +300,57 @@ pub fn save_raw_config_at(
     })
 }
 
+/// Read the latest on-disk configuration, refuse if broken, merge only the sections
+/// provided in `patch`, validate, and write atomically.
+pub fn save_config_patch_at(
+    path: &Path,
+    patch: ConfigPatch,
+    restart_fn: impl FnOnce() -> Result<()>,
+    restart_if_needed: bool,
+) -> Result<SaveConfigOutcome> {
+    let snap = load_config_snapshot(path);
+    if snap.exists && !snap.valid {
+        bail!(
+            "current configuration is invalid ({}); fix it in the raw editor before saving settings",
+            snap.parse_error.unwrap_or_else(|| "parse error".to_string())
+        );
+    }
+
+    let mut cfg = snap.parsed;
+    let mut pam_policy = snap.pam_policy;
+
+    if let Some(device) = patch.device {
+        cfg.device = device;
+    }
+    if let Some(recognition) = patch.recognition {
+        cfg.recognition = recognition;
+    }
+    if let Some(mut security) = patch.security {
+        if patch.disabled.is_none() {
+            security.disabled = cfg.security.disabled;
+        }
+        cfg.security = security;
+    }
+    if let Some(disabled) = patch.disabled {
+        cfg.security.disabled = disabled;
+    }
+    if let Some(daemon) = patch.daemon {
+        cfg.daemon = daemon;
+    }
+    if let Some(notification) = patch.notification {
+        cfg.notification = notification;
+    }
+    if let Some(polkit) = patch.polkit {
+        cfg.polkit = polkit;
+    }
+    if let Some(policy) = patch.pam_policy {
+        pam_policy = policy;
+    }
+
+    let rendered = render_structured_config(&cfg, &pam_policy)?;
+    save_raw_config_at(path, &rendered, restart_fn, restart_if_needed)
+}
+
 #[derive(serde::Deserialize)]
 struct QuirkFileSyntax {
     #[serde(default)]
@@ -543,5 +594,68 @@ mod tests {
         assert!(delete_quirk_in(dir.path(), BUILTIN_QUIRK_FILE).is_err());
         delete_quirk_in(dir.path(), "99-local.toml").unwrap();
         assert!(!saved.exists());
+    }
+
+    #[test]
+    fn patch_merge_preserves_other_sections_and_refuses_invalid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg_path = dir.path().join("config.toml");
+
+        let mut base = Config::default();
+        base.recognition.threshold = 0.72;
+        base.device.rotation = 90;
+        let policy = PamPolicySettings {
+            allowed_services: vec!["sudo".into()],
+            denied_services: vec!["sshd".into()],
+        };
+        let initial = render_structured_config(&base, &policy).unwrap();
+        save_raw_config_at(&cfg_path, &initial, || Ok(()), false).unwrap();
+
+        // Patch 1: toggle disabled only
+        save_config_patch_at(
+            &cfg_path,
+            ConfigPatch {
+                disabled: Some(true),
+                ..Default::default()
+            },
+            || Ok(()),
+            false,
+        )
+        .unwrap();
+
+        // Patch 2: update [device] only; disabled=true and threshold=0.72 must stay
+        let mut dev = Config::default().device;
+        dev.rotation = 180;
+        save_config_patch_at(
+            &cfg_path,
+            ConfigPatch {
+                device: Some(dev),
+                ..Default::default()
+            },
+            || Ok(()),
+            false,
+        )
+        .unwrap();
+
+        let snap = load_config_snapshot(&cfg_path);
+        assert!(snap.valid);
+        assert!(snap.parsed.security.disabled);
+        assert_eq!(snap.parsed.device.rotation, 180);
+        assert!((snap.parsed.recognition.threshold - 0.72).abs() < 1e-6);
+        assert_eq!(snap.pam_policy, policy);
+
+        // Corrupt the file directly on disk; patch saves must refuse rather than overwrite
+        fs::write(&cfg_path, "broken = [toml").unwrap();
+        let err = save_config_patch_at(
+            &cfg_path,
+            ConfigPatch {
+                disabled: Some(false),
+                ..Default::default()
+            },
+            || Ok(()),
+            false,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("invalid"));
     }
 }
