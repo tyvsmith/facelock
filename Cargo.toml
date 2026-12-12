@@ -12,6 +12,8 @@ members = [
     "crates/facelock-test-support",
     "crates/facelock-tpm",
     "crates/facelock-polkit",
+    "crates/facelock-gui-helper",
+    "crates/facelock-gui",
 ]
 
 [workspace.package]

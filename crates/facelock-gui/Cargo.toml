@@ -1,0 +1,24 @@
+[package]
+name = "facelock-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "facelock-gui"
+path = "src/main.rs"
+
+[dependencies]
+facelock-core = { path = "../facelock-core" }
+anyhow = { workspace = true }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+gtk4 = { version = "0.10", features = ["v4_12"] }
+reqwest = { version = "0.13", features = ["blocking"] }
+serde = { workspace = true }
+serde_json = "1"
+sha2 = "0.11"
+toml = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

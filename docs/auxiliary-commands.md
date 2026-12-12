@@ -1,6 +1,6 @@
 # Auxiliary Commands
 
-The workspace builds three executables outside the unified `facelock` command
+The workspace builds five executables outside the unified `facelock` command
 tree. They do not inherit `facelock`'s global flags, privilege dispatcher, or
 output contracts.
 
@@ -127,3 +127,28 @@ The face is drawn procedurally and is nobody's (`test/loopback/NOTICE.md`).
 `test/loopback/run-loopback-tier.sh` runs the binary itself; the only reason
 to run it by hand is to inspect a frame. Exit 2 means the argument is
 missing, exit 1 that the directory could not be written.
+
+## `facelock-gui`
+
+`facelock-gui` is an unprivileged GTK4 desktop control center and update
+manager built from `crates/facelock-gui` (requires GTK 4 development headers at
+compile time). It runs as the logged-in desktop user, calls unprivileged probes
+directly (`facelock capabilities --json`, `facelock is-enrolled --json`,
+`facelock pam status --all --json`, `facelock hyprlock status`), checks
+GitHub Releases and distro repository metadata without privileges, and delegates
+administrative actions to `facelock-gui-helper` via `pkexec`.
+
+```bash
+just build-gui
+target/release/facelock-gui
+```
+
+## `facelock-gui-helper`
+
+`facelock-gui-helper` is the privileged JSON-RPC helper invoked by
+`facelock-gui` via `pkexec /usr/libexec/facelock-gui-helper` under the
+`org.facelock.Manage` Polkit policy (`polkit/org.facelock.Manage.policy`). It
+requires effective UID 0, refuses symlinked configuration or quirk targets,
+validates `Config` changes before atomic writes, and delegates PAM, TPM, setup,
+purge, and native package upgrades through typed, fixed-argv commands without a
+shell.

@@ -8,7 +8,7 @@ export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/facelock
 override_dh_auto_build:
 	scripts/prepare-ort-bundle.sh verify onnxruntime
 	scripts/prepare-cargo-vendor.sh verify cargo-vendor
-	cargo --config debian/cargo-config.toml build --release --workspace --locked --offline --features tpm
+	cargo --config debian/cargo-config.toml build --release --workspace --exclude facelock-gui --locked --offline --features tpm
 
 override_dh_auto_install:
 	scripts/prepare-ort-bundle.sh verify onnxruntime

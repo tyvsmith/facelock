@@ -58,6 +58,13 @@ facelock-cli (unified binary)
     └── depends on: core, camera, face, store, daemon, tpm
 
 facelock-polkit (Polkit face authentication agent)
+    └── depends on: core
+
+facelock-gui-helper (privileged Polkit JSON-RPC helper)
+    └── depends on: core
+
+facelock-gui (unprivileged GTK4 desktop control center and update manager)
+    └── depends on: core
 
 pam-facelock (PAM module)
     └── depends on: libc, toml, serde, zbus ONLY (no facelock crates)
@@ -81,6 +88,8 @@ graph TD
         daemon[facelock-daemon<br/><i>auth, enroll, rate limit,<br/>liveness, audit</i>]
         cli[facelock-cli<br/><i>unified binary</i>]
         polkit[facelock-polkit<br/><i>Polkit auth agent</i>]
+        guihelper[facelock-gui-helper<br/><i>Polkit root helper</i>]
+        gui[facelock-gui<br/><i>GTK4 desktop app</i>]
         pam[pam-facelock<br/><i>PAM module cdylib</i>]
     end
 
@@ -90,6 +99,8 @@ graph TD
     tpm --> core
     test -.-> core
     polkit --> core
+    guihelper --> core
+    gui --> core
 
     daemon --> core
     daemon --> camera

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Facelock
+GenericName=Face Authentication Manager
+Comment=Manage facial authentication, cameras, PAM services, TPM encryption, and updates
+Exec=facelock-gui
+Icon=camera-web
+Terminal=false
+Categories=System;Settings;Security;
+Keywords=face;authentication;pam;biometric;camera;tpm;
+StartupNotify=true

@@ -1,0 +1,94 @@
+.facelock-sidebar {
+    background-color: alpha(@window_fg_color, 0.03);
+    border-right: 1px solid alpha(@window_fg_color, 0.12);
+    padding: 8px;
+}
+
+.facelock-sidebar row {
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin: 2px 0;
+}
+
+.facelock-card {
+    background-color: alpha(@window_fg_color, 0.04);
+    border: 1px solid alpha(@window_fg_color, 0.12);
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.facelock-title {
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.facelock-subtitle {
+    font-size: 13px;
+    opacity: 0.75;
+}
+
+.facelock-section-title {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.facelock-mono {
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.pill {
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.pill-ok {
+    background-color: alpha(#2ec27e, 0.2);
+    color: #2ec27e;
+}
+
+.pill-warn {
+    background-color: alpha(#e5a50a, 0.22);
+    color: #e5a50a;
+}
+
+.pill-err {
+    background-color: alpha(#e01b24, 0.2);
+    color: #e01b24;
+}
+
+.pill-info {
+    background-color: alpha(#3584e4, 0.2);
+    color: #3584e4;
+}
+
+.banner-info {
+    background-color: alpha(#3584e4, 0.14);
+    border-bottom: 1px solid alpha(#3584e4, 0.35);
+    padding: 8px 16px;
+}
+
+.banner-err {
+    background-color: alpha(#e01b24, 0.16);
+    border-bottom: 1px solid alpha(#e01b24, 0.4);
+    padding: 8px 16px;
+}
+
+.banner-ok {
+    background-color: alpha(#2ec27e, 0.16);
+    border-bottom: 1px solid alpha(#2ec27e, 0.4);
+    padding: 8px 16px;
+}
+
+.destructive-btn {
+    background-color: #c01c28;
+    color: #ffffff;
+}
+
+.suggested-btn {
+    background-color: #1c71d8;
+    color: #ffffff;
+}

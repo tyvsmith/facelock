@@ -7,6 +7,7 @@
 - [Architecture](architecture.md)
 - [CLI Reference](cli-reference.md)
 - [Auxiliary Commands](auxiliary-commands.md)
+- [Desktop Control Center](desktop-gui.md)
 - [Developer Commands](developer-commands.md)
 - [Security](security.md)
 - [Troubleshooting](troubleshooting.md)
