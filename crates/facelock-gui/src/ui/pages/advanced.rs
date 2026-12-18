@@ -878,7 +878,6 @@ pub fn build_section(ctx: &AppCtx) -> gtk4::Box {
     let qe_sc = q_existing.clone();
     let snap_sc = snap_cache.clone();
     let pop_dev_sc = populate_device_widgets.clone();
-    let bsc_sc = btn_save_cfg.clone();
     let bsd_sc = btn_save_dev.clone();
     let pe_sc = path_entry.clone();
     let cd_sc = cam_dd.clone();
@@ -895,7 +894,6 @@ pub fn build_section(ctx: &AppCtx) -> gtk4::Box {
         let qe2 = qe_sc.clone();
         let snap2 = snap_sc.clone();
         let pop_dev = pop_dev_sc.clone();
-        let bsc2 = bsc_sc.clone();
         let bsd2 = bsd_sc.clone();
         let pe2 = pe_sc.clone();
         let cd2 = cd_sc.clone();
@@ -933,7 +931,6 @@ pub fn build_section(ctx: &AppCtx) -> gtk4::Box {
                         pop_dev(&cfg);
                         rb2.set_text(&cfg.raw_toml);
                         let can_save = cfg.valid || !cfg.exists;
-                        bsc2.set_sensitive(can_save);
                         bsd2.set_sensitive(can_save);
                         *snap2.borrow_mut() = Some(cfg);
                         render_devices(&dl2, &devs, &pe2, &cd2, &cdk2, &qf2, &qb2);
