@@ -3,6 +3,8 @@
   "binaries": {
     "facelock": "docs/cli.md",
     "facelock-bench": "docs/auxiliary-commands.md",
+    "facelock-gui": "docs/auxiliary-commands.md",
+    "facelock-gui-helper": "docs/auxiliary-commands.md",
     "facelock-polkit-agent": "docs/auxiliary-commands.md",
     "facelock-synth-face": "docs/auxiliary-commands.md"
   },
@@ -98,6 +100,10 @@
     "book/src/contracts.md": {
       "role": "summary",
       "reason": "Published book chapter; current command examples and links are checked"
+    },
+    "book/src/desktop-gui.md": {
+      "role": "summary",
+      "reason": "Published include of the desktop control center reference"
     },
     "book/src/contributing.md": {
       "role": "summary",
@@ -222,6 +228,10 @@
     "docs/contracts.md": {
       "role": "canonical",
       "reason": "Canonical command, system, or configuration reference"
+    },
+    "docs/desktop-gui.md": {
+      "role": "current",
+      "reason": "Current desktop GUI and Polkit helper documentation"
     },
     "docs/developer-commands.md": {
       "role": "generated",

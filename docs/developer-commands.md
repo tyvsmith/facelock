@@ -13,6 +13,8 @@ one. An entry here records an interface, not evidence that a release or hardware
 |---|---|---|
 | `facelock` | `facelock-cli` | [Reference](cli.md) |
 | `facelock-bench` | `facelock-bench` | [Reference](auxiliary-commands.md) |
+| `facelock-gui` | `facelock-gui` | [Reference](auxiliary-commands.md) |
+| `facelock-gui-helper` | `facelock-gui-helper` | [Reference](auxiliary-commands.md) |
 | `facelock-polkit-agent` | `facelock-polkit` | [Reference](auxiliary-commands.md) |
 | `facelock-synth-face` | `facelock-test-support` | [Reference](auxiliary-commands.md) |
 
@@ -35,8 +37,9 @@ index, so substitute real values for metavariables before running a recipe.
 | Invocation | Description |
 |---|---|
 | `just audit` | Scan Cargo.lock for RustSec advisories; requires cargo-audit and applies .cargo/audit.toml. |
-| `just build` | Build in debug mode (development) |
-| `just build-release` | Build in release mode (for install) |
+| `just build` | Build in debug mode (development; excludes GTK4 desktop GUI unless built via build-gui) |
+| `just build-gui` | Build the GTK4 desktop GUI and its Polkit helper (requires gtk4 development headers) |
+| `just build-release` | Build in release mode (for install; excludes GTK4 desktop GUI unless built via build-gui) |
 | `just build-smoke-binaries` | Build only the release `facelock` (tpm) and PAM module the CI smoke tiers consume. |
 | `just check` | Run local tests, lint (default and `tpm`), format, audit, PAM isolation and documentation/install/release contracts; excludes full packaging and hardware lanes. |
 | `just check-agent-docs [base=]` | Check repository instructions and lifecycle contracts; optional base ref adds a coupling check. |
@@ -92,6 +95,7 @@ index, so substitute real values for metavariables before running a recipe.
 | `just test-deb-trixie-pkg` | Debian 13 Trixie package — exact source build, TPM/PCR, and booted lifecycle. |
 | `just test-debian-postrm-purge` | Exercise Debian remove/purge policy below disposable fixed roots only. |
 | `just test-docs-walkthrough <scenario> <identity> <output>` | Execute one explicit walkthrough scenario using a pinned identity inside a disposable guest. |
+| `just test-gui` | Run unit tests for the GTK4 desktop GUI and its Polkit helper (requires gtk4 development headers) |
 | `just test-legacy-system-assets` | Validate immutable system assets and migrate only exact historical /etc copies. |
 | `just test-locale-install-contract` | Check locale installation across package paths; compile a fixture when gettext is available. |
 | `just test-packaging-matrix` | Every packaging lane the release gate requires, recorded for release-preflight |

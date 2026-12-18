@@ -63,7 +63,7 @@ recognition models and offers face enrollment and PAM configuration.
 %autosetup
 
 %build
-cargo build --release --workspace
+cargo build --release --workspace --exclude facelock-gui
 cargo build --release -p facelock-cli --features tpm
 
 %install

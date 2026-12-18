@@ -6,9 +6,9 @@ Facelock is a Linux face authentication PAM module written in Rust. Single unifi
 
 ## Crates
 
-Cargo workspace, 11 crates. What each is for — the manifests carry no `description`, so this is the only map.
+Cargo workspace, 13 crates. What each is for — the manifests carry no `description`, so this is the only map.
 
-- `facelock-core` — config, types, errors, D-Bus interface, traits
+- `facelock-core` — config, types, errors, D-Bus interface, traits, GUI protocol
 - `facelock-camera` — V4L2 capture, auto-detection, preprocessing
 - `facelock-face` — ONNX inference (SCRFD + ArcFace)
 - `facelock-store` — SQLite face embedding storage
@@ -18,6 +18,8 @@ Cargo workspace, 11 crates. What each is for — the manifests carry no `descrip
 - `pam-facelock` — the PAM module, a thin client to the daemon
 - `facelock-tpm` — TPM-sealed key encryption, software AES-256-GCM
 - `facelock-polkit` — polkit authentication agent
+- `facelock-gui` — GTK4 desktop control center and update manager
+- `facelock-gui-helper` — privileged Polkit JSON-RPC helper for the desktop GUI
 - `facelock-test-support` — mocks and fixtures
 
 Dependencies are whatever the manifests say; there is no separate allowed-list to keep in sync. The one enforced boundary is the PAM ceiling below.

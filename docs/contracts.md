@@ -49,6 +49,8 @@ follow it.
 | `facelock-bench` | facelock-bench | Developer benchmark utility; not shipped by current Arch, Debian, RPM, or release-artifact recipes |
 | `pam_facelock.so` | pam-facelock | PAM authentication module |
 | `facelock-polkit-agent` | facelock-polkit | Polkit face authentication agent |
+| `facelock-gui` | facelock-gui | Unprivileged GTK4 desktop control center and update manager |
+| `facelock-gui-helper` | facelock-gui-helper | Root-only JSON-RPC helper invoked via `pkexec` (`org.facelock.Manage`) |
 
 ## CLI Subcommands
 

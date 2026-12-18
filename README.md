@@ -183,6 +183,14 @@ facelock data purge     Preview or destroy retained state
 facelock audit          View structured audit log
 ```
 
+### Desktop Control Center (`facelock-gui`)
+
+An optional GTK4 desktop application (`facelock-gui`) provides graphical management of system health, live camera preview, face enrollment and threshold calibration, hardware quirks, security/PAM/Polkit policies, TPM key lifecycle, audit logs, snapshots, state purge, and release/model updates via a scoped Polkit helper (`facelock-gui-helper`). See [docs/desktop-gui.md](docs/desktop-gui.md).
+
+```bash
+just build-gui
+```
+
 ### For integrators
 
 Desktop projects own their setup/removal wrapper and lock-screen UI. Facelock
@@ -203,6 +211,8 @@ facelock-cli        Unified CLI binary (facelock)
 facelock-bench      Standalone benchmark and calibration utility
 facelock-tpm        TPM-sealed key encryption, software AES-256-GCM
 facelock-polkit     Polkit authentication agent
+facelock-gui        GTK4 desktop control center and update manager
+facelock-gui-helper Privileged Polkit JSON-RPC helper for the desktop GUI
 pam-facelock        PAM module (libc + toml + serde + zbus only)
 facelock-test-support  Mocks and fixtures for testing
 ```

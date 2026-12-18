@@ -82,14 +82,14 @@ prepare() {
 build() {
     cd "$pkgname"
     export RUSTUP_TOOLCHAIN=stable
-    cargo build --frozen --release --workspace
+    cargo build --frozen --release --workspace --exclude facelock-gui
     cargo build --frozen --release -p facelock-cli --features tpm
 }
 
 check() {
     cd "$pkgname"
     export RUSTUP_TOOLCHAIN=stable
-    cargo test --frozen --workspace
+    cargo test --frozen --workspace --exclude facelock-gui
 }
 
 package() {

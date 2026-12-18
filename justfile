@@ -1,14 +1,22 @@
 # facelock build automation
 # Usage: just <recipe>
 
-# Build in debug mode (development)
+# Build in debug mode (development; excludes GTK4 desktop GUI unless built via build-gui)
 build:
-    cargo build --workspace
+    cargo build --workspace --exclude facelock-gui
 
-# Build in release mode (for install)
+# Build in release mode (for install; excludes GTK4 desktop GUI unless built via build-gui)
 build-release:
-    cargo build --release --workspace
+    cargo build --release --workspace --exclude facelock-gui
     cargo build --release -p facelock-cli --features tpm
+
+# Build the GTK4 desktop GUI and its Polkit helper (requires gtk4 development headers)
+build-gui:
+    cargo build --release -p facelock-gui -p facelock-gui-helper
+
+# Run unit tests for the GTK4 desktop GUI and its Polkit helper (requires gtk4 development headers)
+test-gui:
+    cargo test -p facelock-gui -p facelock-gui-helper
 
 # The CI smoke tiers consume two files: `facelock` (with tpm, as every package
 # ships it) and `libpam_facelock.so`. The release profile is fat LTO with one
@@ -23,11 +31,11 @@ build-smoke-binaries:
 
 # Run all unit tests
 test:
-    cargo test --workspace
+    cargo test --workspace --exclude facelock-gui
 
 # Run all tests including hardware-dependent (ignored) tests
 test-all:
-    cargo test --workspace -- --include-ignored
+    cargo test --workspace --exclude facelock-gui -- --include-ignored
 
 # Run clippy with warnings as errors.
 #
@@ -40,7 +48,7 @@ test-all:
 
 # Lint every workspace target with Clippy, denying warnings (matches CI).
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --exclude facelock-gui --all-targets -- -D warnings
 
 # The `tpm` feature gates real code (`cfg(feature = "tpm")` across the cli,
 # daemon and tpm crates), so the default lint never sees it. CI runs both; a
@@ -48,7 +56,7 @@ lint:
 
 # Lint every workspace target with the `tpm` feature enabled (matches CI).
 lint-tpm:
-    cargo clippy --workspace --all-targets --features tpm -- -D warnings
+    cargo clippy --workspace --exclude facelock-gui --all-targets --features tpm -- -D warnings
 
 # CI's `tpm-tests` job runs this recipe against swtpm, so the feature test run
 # has one definition instead of two. What a run without a TPM does and does not
@@ -910,6 +918,14 @@ install-files:
     # and will steal polkit auth from the DE's agent, causing all privilege prompts to hang)
     [ -f target/release/facelock-polkit-agent ] && install -Dm755 target/release/facelock-polkit-agent /usr/bin/facelock-polkit-agent || true
 
+    # Desktop GUI & Polkit helper (optional — installed when built via `just build-gui`)
+    if [ -f target/release/facelock-gui ] && [ -f target/release/facelock-gui-helper ]; then
+        install -Dm755 target/release/facelock-gui /usr/bin/facelock-gui
+        install -Dm755 target/release/facelock-gui-helper /usr/libexec/facelock-gui-helper
+        install -Dm644 polkit/org.facelock.Manage.policy /usr/share/polkit-1/actions/org.facelock.Manage.policy
+        install -Dm644 polkit/org.facelock.facelock-gui.desktop /usr/share/applications/org.facelock.facelock-gui.desktop
+    fi
+
     # Directories. Must match dist/facelock.tmpfiles.
     # State dir 0711 root:root: traversable by every local user, listable by
     # root only (ADR 010). Models are public, SHA256-verified downloads.
@@ -1029,6 +1045,9 @@ uninstall-files:
     # administrator state and the reviewed migration is their sole owner.
     scripts/uninstall-system-assets.sh /
     rm -f /usr/bin/facelock-polkit-agent
+    rm -f /usr/bin/facelock-gui /usr/libexec/facelock-gui-helper
+    rm -f /usr/share/polkit-1/actions/org.facelock.Manage.policy
+    rm -f /usr/share/applications/org.facelock.facelock-gui.desktop
     rm -f /etc/xdg/autostart/org.facelock.AuthAgent.desktop
 
     # Remove quirks database and source-install config artifacts
