@@ -2279,19 +2279,18 @@ requires a deliberately restored `trigger: release` job in the stable-tagged
 Packit configuration. Prerelease-capable configurations keep that job inert.
 Preflight and CI compare the public `tyvsmith/facelock` COPR API read-only with
 the production chroot authority; they never change the project. The required
-supported production COPR chroots are exactly Fedora 43, Fedora 44, and Fedora
-45. Rawhide is the only optional allowed experimental production chroot: its
+supported production COPR chroots are exactly Fedora 44 and Fedora 45.
+Rawhide is the only optional allowed experimental production chroot: its
 presence or absence is accepted, while any missing supported chroot or any
 other extra chroot fails closed.
 
 Every Packit `copr_build` target must be an explicit member of the checked-in
-allowlist: `fedora-43-x86_64`, `fedora-44-x86_64`, or
-`fedora-45-x86_64`. Mutable aliases such as `fedora-all`,
+allowlist: `fedora-44-x86_64` or `fedora-45-x86_64`. Mutable aliases such as `fedora-all`,
 `fedora-development`, and their architecture-suffixed forms are rejected, as
 is any other undeclared target. Rawhide is not a Packit staging or production
 release target; both `fedora-rawhide` and `fedora-rawhide-x86_64` fail
 validation. The prerelease rule is that no alpha may publish to Rawhide.
-Fedora 43 and Fedora 44 are the required full-lifecycle targets; Fedora 45 is a
+Fedora 44 is the required full-lifecycle target; Fedora 45 is a
 required build/runtime-smoke target. That evidence is the COPR lane per target
 described under "Packaging matrix evidence"; a direct-RPM result cannot supply
 it. Rawhide cannot supply lifecycle, artifact, upgrade, rollback,
@@ -2450,9 +2449,9 @@ every record before its first lane, then folds the records into
 ```json
 {"schema": 1, "commit": "<40-hex sha>", "tree_clean": true,
  "started_at": "<ISO 8601 UTC>", "finished_at": "<ISO 8601 UTC>",
- "required_lanes": ["test-arch-pkg", "test-copr-pkg-43", "test-copr-pkg-44",
-                    "test-copr-smoke-45", "test-deb-resolute-pkg", "test-deb-trixie-pkg",
-                    "test-rpm-pkg-43", "test-rpm-pkg-44", "test-rpm-smoke-45"],
+ "required_lanes": ["test-arch-pkg", "test-copr-pkg-44", "test-copr-smoke-45",
+                    "test-deb-resolute-pkg", "test-deb-trixie-pkg",
+                    "test-rpm-pkg-44", "test-rpm-smoke-45"],
  "lanes": [{"name": "test-deb-trixie-pkg", "target": "debian-trixie", "channel": "apt",
             "build_origin": "container-source-build", "runtime_policy": "bundled-ort",
             "depth": "full", "commit": "<sha>", "models_present": true,
@@ -2828,7 +2827,7 @@ fallback. Authentication never downloads a runtime or model.
 | RPM channel | Spec mode | Runtime payload and dependency contract |
 |-------------|-----------|-----------------------------------------|
 | GitHub direct RPM (Fedora 44) | `--with bundled_ort` | Installs the pinned CPU runtime as `%{_libdir}/facelock/libonnxruntime.so.1.20.1` with a package-owned `libonnxruntime.so.1` symlink; carries no `BuildRequires` or `Requires` on Fedora `onnxruntime` |
-| Packit/COPR (Fedora 43/44/45) | default `%bcond_with bundled_ort` disabled | Contains no bundled ORT library or bundle metadata; `BuildRequires` and `Requires` Fedora's runtime-only `onnxruntime` package, with `onnxruntime-devel` absent |
+| Packit/COPR (Fedora 44/45) | default `%bcond_with bundled_ort` disabled | Contains no bundled ORT library or bundle metadata; `BuildRequires` and `Requires` Fedora's runtime-only `onnxruntime` package, with `onnxruntime-devel` absent |
 
 The COPR `%check` constructs a real ORT session from the checksum-pinned
 minimal model in `test/fixtures/`; finding a library or running

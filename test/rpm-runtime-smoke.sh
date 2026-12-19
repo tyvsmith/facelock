@@ -3,8 +3,8 @@
 #
 # dist/release-matrix.json gives Fedora 45 a lifecycle depth of "build/runtime
 # smoke", not "full": the branched release has to prove the package builds and
-# that what it installs is loadable, without standing in for the full Fedora 43
-# and 44 lifecycle lanes. Build coverage happens when the image is assembled
+# that what it installs is loadable, without standing in for the full Fedora 44
+# lifecycle lanes. Build coverage happens when the image is assembled
 # (rpmbuild from the real spec, .github/workflows/scripts/validate-rpm.sh, then
 # dnf install). This is the runtime half, run under a booted systemd.
 set -euo pipefail

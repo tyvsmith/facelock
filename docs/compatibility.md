@@ -21,7 +21,7 @@ LTS (Resolute). Other Debian and Ubuntu releases are unsupported.
 | Arch Linux | systemd | oneshot | Tested |
 | Debian 13 (Trixie) | systemd | daemon + D-Bus activation | Booted package gate |
 | Ubuntu 26.04 LTS (Resolute) | systemd | daemon + D-Bus activation | Booted package gate |
-| Fedora 43 and 44 | systemd | daemon + D-Bus activation | Required full-lifecycle COPR targets |
+| Fedora 44 | systemd | daemon + D-Bus activation | Required full-lifecycle COPR target |
 | Fedora 45 | systemd | daemon + D-Bus activation | Required build/install/runtime target |
 | Container (Arch) | none | daemon (manual) | CI-tested |
 | Container (Arch) | none | oneshot | CI-tested |

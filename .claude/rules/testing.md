@@ -49,8 +49,8 @@ record cannot satisfy a COPR target. The COPR lanes never run on a pull request
 -- mock needs a privileged container -- so only the nightly, a
 `workflow_dispatch`, or a local run covers them.
 
-Fedora recipes take a release and default to 44 (`just test-rpm-pkg 43`). Tier 3e
-covers all three declared targets at the depth `dist/release-matrix.json` gives
+Fedora recipes take a release and default to 44 (`just test-rpm-pkg 45`). Tier 3e
+covers both declared targets at the depth `dist/release-matrix.json` gives
 each; Rawhide is experimental and never a lane.
 
 ## What CI runs, and when

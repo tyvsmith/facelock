@@ -89,9 +89,9 @@ Existing v0.1.4 entries naming `main` or `legacy` keep working until 0.4.0:
 At 0.4.0, `apt update` fails until the entry is removed. Rewrite those entries
 to your operating system's codename now.
 
-The production COPR targets Fedora 43, 44, and 45 only. It served 0.2.0-1 on
-all three when checked on 2026-09-06. The older 0.1.3 build stays in the
-repository; `dnf` resolves to the newest, so no pinning is needed.
+The production COPR targets Fedora 44 and 45 only. It served 0.2.0-1 on
+Fedora 43, 44, and 45 when checked on 2026-09-06. The older 0.1.3 build stays
+in the repository; `dnf` resolves to the newest, so no pinning is needed.
 `tyvsmith/facelock-testing` is a staging/candidate project, not a stable
 channel. RHEL is not in the supported matrix. Fedora's `dnf copr` command comes
 from `dnf5-plugins`; installing it is idempotent, and minimal installations may
@@ -151,7 +151,7 @@ sudo apt update
 sudo apt install build-essential git rustc cargo just clang gettext pkg-config libpam0g-dev libv4l-dev libwayland-dev libxkbcommon-dev libtss2-dev
 ```
 
-Fedora 43/44/45 provides both the compiler dependencies and a system ONNX
+Fedora 44/45 provides both the compiler dependencies and a system ONNX
 Runtime. These are the names used by the RPM build, plus `just` for this
 repository's commands:
 

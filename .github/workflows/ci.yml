@@ -464,7 +464,19 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y podman ffmpeg v4l-utils v4l2loopback-dkms "linux-modules-extra-$(uname -r)"
+          # The runner kernel can be newer than the archive's matching
+          # modules-extra and headers packages (first seen on 7.0.0-1024-azure).
+          # Install each one only when it exists, and before v4l2loopback-dkms
+          # so its build sees the headers. The load step below fails with the
+          # modprobe error if v4l2loopback or videodev is still missing.
+          for pkg in "linux-modules-extra-$(uname -r)" "linux-headers-$(uname -r)"; do
+              if apt-cache show "$pkg" >/dev/null 2>&1; then
+                  sudo apt-get install -y "$pkg"
+              else
+                  echo "::notice::$pkg is not in the archive; skipping it"
+              fi
+          done
+          sudo apt-get install -y podman ffmpeg v4l-utils v4l2loopback-dkms
 
       - name: Load v4l2loopback
         run: |
