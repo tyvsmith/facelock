@@ -35,7 +35,7 @@ class RunnerTests(unittest.TestCase):
     def test_derives_suite_and_fedora_cases_from_matrix(self):
         cases = runner().load_cases()
         names = {case["id"] for case in cases}
-        self.assertTrue({"apt-trixie", "apt-resolute", "deb-trixie-direct", "copr-production-43", "copr-staging-45", "aur-facelock", "source", "nixos", "openrc", "runit", "s6"} <= names)
+        self.assertTrue({"apt-trixie", "apt-resolute", "deb-trixie-direct", "copr-production-44", "copr-staging-45", "aur-facelock", "source", "nixos", "openrc", "runit", "s6"} <= names)
 
     def test_refuses_host_without_marker(self):
         with tempfile.TemporaryDirectory() as directory:

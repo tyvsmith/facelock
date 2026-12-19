@@ -40,16 +40,13 @@
     "checked_on": "2026-09-06"
   },
   "fedora": {
-    "43_eol_gate": "2026-12-02",
     "branched": "45",
     "rawhide_development_release": "46",
     "staging_copr_targets": [
-      "fedora-43-x86_64",
       "fedora-44-x86_64",
       "fedora-45-x86_64"
     ],
     "packit_release_targets": [
-      "fedora-43-x86_64",
       "fedora-44-x86_64",
       "fedora-45-x86_64"
     ]
@@ -62,7 +59,6 @@
       "package": "facelock",
       "package_api_url": "https://copr.fedorainfracloud.org/api_3/package?ownername=tyvsmith&projectname=facelock&packagename=facelock&with_latest_build=True&with_latest_succeeded_build=True",
       "required_supported_chroots": [
-        "fedora-43-x86_64",
         "fedora-44-x86_64",
         "fedora-45-x86_64"
       ],
@@ -80,7 +76,6 @@
       "package": "facelock",
       "package_api_url": "https://copr.fedorainfracloud.org/api_3/package?ownername=tyvsmith&projectname=facelock-testing&packagename=facelock&with_latest_build=True&with_latest_succeeded_build=True",
       "required_supported_chroots": [
-        "fedora-43-x86_64",
         "fedora-44-x86_64",
         "fedora-45-x86_64"
       ],
@@ -207,19 +202,6 @@
       "lifecycle_depth": "full",
       "image": "docker.io/library/ubuntu:26.04@sha256:6df9e8dd1eac389ebfef692c9648449adeb815d01e16e29cd6f3e50fe64ba9a6",
       "image_amd64_digest": "sha256:889d056d5c6c0bfb55789ff3710681d68e50713cb562d2196dc07110599c7a6f"
-    },
-    {
-      "id": "fedora-43",
-      "platform": "Fedora 43",
-      "architecture": "x86_64",
-      "variant": "staging COPR",
-      "runtime": "system ORT",
-      "support_tier": "supported",
-      "release_target": true,
-      "optional": false,
-      "lifecycle_depth": "full",
-      "image": "registry.fedoraproject.org/fedora:43@sha256:0cdfbfa1b9a80483e9adc87f2b294feee71fd98d9c33f5f3758d10f95c980f16",
-      "eol_gate": "2026-12-02"
     },
     {
       "id": "fedora-44-copr",

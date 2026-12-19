@@ -17,7 +17,6 @@
       "update_release": false,
       "enable_net": true,
       "targets": [
-        "fedora-43-x86_64",
         "fedora-44-x86_64",
         "fedora-45-x86_64"
       ]
@@ -30,7 +29,6 @@
       "project": "facelock-testing",
       "enable_net": true,
       "targets": [
-        "fedora-43-x86_64",
         "fedora-44-x86_64",
         "fedora-45-x86_64"
       ]

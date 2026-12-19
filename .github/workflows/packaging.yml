@@ -195,9 +195,6 @@ jobs:
       # silently or be forgotten.
       matrix:
         include:
-          - release: "43"
-            depth: Package Lifecycle
-            recipe: test-rpm-pkg 43
           - release: "44"
             depth: Package Lifecycle
             recipe: test-rpm-pkg 44
@@ -270,9 +267,6 @@ jobs:
       # disagree.
       matrix:
         include:
-          - release: "43"
-            depth: Package Lifecycle
-            recipe: test-copr-pkg 43
           - release: "44"
             depth: Package Lifecycle
             recipe: test-copr-pkg 44
