@@ -62,4 +62,11 @@ ignore = [
     "RUSTSEC-2026-0370",
     "RUSTSEC-2026-0371",
     "RUSTSEC-2026-0372",
+
+    # chrono 0.4.x — unmaintained notice, no vulnerability or unsoundness
+    # report and no patched release. facelock-cli uses it directly, with
+    # default features off and only `clock`, to format local timestamps in
+    # five call sites. Revisit by moving those call sites to `jiff` or
+    # `std::time`.
+    "RUSTSEC-2026-0543",
 ]
