@@ -120,10 +120,10 @@ then test `sudo` from a new terminal before closing the recovery shell.
 
 ### Source-build prerequisites
 
-Facelock's minimum supported Rust version is 1.88+. `rust-toolchain.toml` selects
+Facelock's minimum supported Rust version is 1.92+. `rust-toolchain.toml` selects
 Rust 1.95 when Cargo is a rustup proxy; distro-provided Cargo does not interpret
 that file and uses its installed compiler instead. The target distro versions
-below all satisfy the 1.88 floor. ONNX Runtime is a separate runtime shared
+below all satisfy the 1.92 floor. ONNX Runtime is a separate runtime shared
 library: compiling the Rust crate does not install it.
 
 On Arch Linux, the `rust` package provides Cargo. Use the exact CPU runtime

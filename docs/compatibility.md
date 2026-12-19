@@ -6,7 +6,7 @@
 |-----------|-----------|
 | OS | Linux with V4L2 and Linux-PAM |
 | Architecture | x86_64 for current published artifacts |
-| Rust | 1.88+ (edition 2024) |
+| Rust | 1.92+ (edition 2024) |
 | Camera | V4L2-compatible (USB webcam, built-in IR) |
 | PAM | Linux-PAM |
 
