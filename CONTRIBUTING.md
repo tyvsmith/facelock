@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Rust 1.88+ (`rustup update`)
+- Rust 1.92+ (`rustup update`)
 - Linux and the native build dependencies listed in [Quickstart](docs/quickstart.md#build-from-source)
 - A camera only for live capture/authentication work; IR is required by the default configuration
 - Podman (for container tests)

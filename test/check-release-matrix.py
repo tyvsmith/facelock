@@ -1719,7 +1719,7 @@ for relative_path in (
     "website/index.html",
 ):
     content = install_docs[relative_path] if relative_path in install_docs else (ROOT / relative_path).read_text()
-    require("1.88+" in content, f"{relative_path} omits the Rust 1.88+ floor")
+    require("1.92+" in content, f"{relative_path} omits the Rust 1.92+ floor")
 for relative_path in compatibility_paths:
     require(
         "download-binaries" not in (ROOT / relative_path).read_text(),

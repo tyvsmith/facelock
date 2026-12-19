@@ -115,12 +115,12 @@ build_depends="$(awk '
     fail "Build-Depends parser must emit exactly one dependency record"
 printf '%s\n' "$build_depends" | grep -Eq '(^|,[[:space:]]*)pkg-config([[:space:]]*\([^)]*\))?([[:space:]]*,|$)' ||
     fail "debian/control Build-Depends must include pkg-config for the default Wayland source build"
-for exact_dependency in 'cargo (>= 1.88)' 'rustc (>= 1.88)' 'libtss2-dev (>= 4.1.3)' python3; do
+for exact_dependency in 'cargo (>= 1.92)' 'rustc (>= 1.92)' 'libtss2-dev (>= 4.1.3)' python3; do
     count="$(printf '%s\n' "$build_depends" | tr ',' '\n' | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxc "$exact_dependency" || true)"
     [ "$count" -eq 1 ] || fail "debian/control must declare exactly one $exact_dependency"
 done
-grep -Fqx 'rust-version = "1.88"' Cargo.toml ||
-    fail "workspace rust-version must match the packaged Rust 1.88 floor"
+grep -Fqx 'rust-version = "1.92"' Cargo.toml ||
+    fail "workspace rust-version must match the packaged Rust 1.92 floor"
 
 debian_builders=(test/Containerfile.deb-assemble)
 for builder_path in "${debian_builders[@]}"; do

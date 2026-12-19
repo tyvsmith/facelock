@@ -2658,7 +2658,7 @@ covered three binaries and was written before the packages existed.
 
 Trixie package builds use the official Trixie Backports `cargo` and `rustc`;
 Resolute uses its native distro packages. Both must satisfy the workspace and
-`debian/control` minimum of Rust 1.88. No `rustup` toolchain participates in
+`debian/control` minimum of Rust 1.92. No `rustup` toolchain participates in
 Debian source builds.
 
 The Debian source package contains the exact tagged main upstream tarball, the

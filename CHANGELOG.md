@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.92, which the ONNX Runtime
+  bindings already required. Debian trixie-backports, Ubuntu 26.04, and
+  Fedora toolchains all meet it
+
 ### Removed
 
 - Drop Fedora 43, which reached end of life, from the supported release

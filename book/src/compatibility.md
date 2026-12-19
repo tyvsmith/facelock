@@ -1,7 +1,7 @@
 # Compatibility
 
 The current delivery targets are x86_64 Linux systems with V4L2 and
-Linux-PAM; source builds require Rust 1.88+. Package validation covers Arch,
+Linux-PAM; source builds require Rust 1.92+. Package validation covers Arch,
 Debian 13 (`trixie`), Ubuntu 26.04
 LTS (`resolute`), and Fedora 44/45. RHEL is not in the supported matrix.
 Source templates exist for OpenRC, runit, and s6, but that does not establish
