@@ -89,9 +89,9 @@ Existing v0.1.4 entries naming `main` or `legacy` keep working until 0.4.0:
 At 0.4.0, `apt update` fails until the entry is removed. Rewrite those entries
 to your operating system's codename now.
 
-The production COPR targets Fedora 43, 44, and 45 only. It served 0.2.0-1 on
-all three when checked on 2026-09-06. The older 0.1.3 build stays in the
-repository; `dnf` resolves to the newest, so no pinning is needed.
+The production COPR targets Fedora 44 and 45 only. It served 0.2.0-1 on
+Fedora 43, 44, and 45 when checked on 2026-09-06. The older 0.1.3 build stays
+in the repository; `dnf` resolves to the newest, so no pinning is needed.
 `tyvsmith/facelock-testing` is a staging/candidate project, not a stable
 channel. RHEL is not in the supported matrix. Fedora's `dnf copr` command comes
 from `dnf5-plugins`; installing it is idempotent, and minimal installations may
@@ -120,10 +120,10 @@ then test `sudo` from a new terminal before closing the recovery shell.
 
 ### Source-build prerequisites
 
-Facelock's minimum supported Rust version is 1.88+. `rust-toolchain.toml` selects
+Facelock's minimum supported Rust version is 1.92+. `rust-toolchain.toml` selects
 Rust 1.95 when Cargo is a rustup proxy; distro-provided Cargo does not interpret
 that file and uses its installed compiler instead. The target distro versions
-below all satisfy the 1.88 floor. ONNX Runtime is a separate runtime shared
+below all satisfy the 1.92 floor. ONNX Runtime is a separate runtime shared
 library: compiling the Rust crate does not install it.
 
 On Arch Linux, the `rust` package provides Cargo. Use the exact CPU runtime
@@ -151,7 +151,7 @@ sudo apt update
 sudo apt install build-essential git rustc cargo just clang gettext pkg-config libpam0g-dev libv4l-dev libwayland-dev libxkbcommon-dev libtss2-dev
 ```
 
-Fedora 43/44/45 provides both the compiler dependencies and a system ONNX
+Fedora 44/45 provides both the compiler dependencies and a system ONNX
 Runtime. These are the names used by the RPM build, plus `just` for this
 repository's commands:
 

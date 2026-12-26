@@ -6,7 +6,7 @@
 |-----------|-----------|
 | OS | Linux with V4L2 and Linux-PAM |
 | Architecture | x86_64 for current published artifacts |
-| Rust | 1.88+ (edition 2024) |
+| Rust | 1.92+ (edition 2024) |
 | Camera | V4L2-compatible (USB webcam, built-in IR) |
 | PAM | Linux-PAM |
 
@@ -21,7 +21,7 @@ LTS (Resolute). Other Debian and Ubuntu releases are unsupported.
 | Arch Linux | systemd | oneshot | Tested |
 | Debian 13 (Trixie) | systemd | daemon + D-Bus activation | Booted package gate |
 | Ubuntu 26.04 LTS (Resolute) | systemd | daemon + D-Bus activation | Booted package gate |
-| Fedora 43 and 44 | systemd | daemon + D-Bus activation | Required full-lifecycle COPR targets |
+| Fedora 44 | systemd | daemon + D-Bus activation | Required full-lifecycle COPR target |
 | Fedora 45 | systemd | daemon + D-Bus activation | Required build/install/runtime target |
 | Container (Arch) | none | daemon (manual) | CI-tested |
 | Container (Arch) | none | oneshot | CI-tested |

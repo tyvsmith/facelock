@@ -44,7 +44,6 @@ except json.JSONDecodeError as error:
 expected_rows = [
     ("debian-13", "Debian 13 trixie", "amd64", "bundled ORT 1.20.1", "supported", True, False, "full"),
     ("ubuntu-26.04", "Ubuntu 26.04 LTS", "amd64", "bundled ORT 1.20.1", "supported", True, False, "full"),
-    ("fedora-43", "Fedora 43", "x86_64", "system ORT", "supported", True, False, "full"),
     ("fedora-44-copr", "Fedora 44", "x86_64", "system ORT", "supported", True, False, "full"),
     ("fedora-45", "Fedora 45 branched", "x86_64", "system ORT", "supported", True, False, "build/runtime smoke"),
     (
@@ -90,7 +89,6 @@ for platform_id, expected_packaging in expected_debian_packaging.items():
         f"{platform_id} package/capability/channel contract drifted: {actual_packaging!r}",
     )
 expected_non_debian_variants = {
-    "fedora-43": "staging COPR",
     "fedora-44-copr": "staging COPR",
     "fedora-45": "staging COPR",
     "fedora-rawhide": "optional experimental production COPR chroot",
@@ -112,11 +110,10 @@ def iso_date(field_name: str, value: object) -> date:
         fail(f"{field_name} must be an ISO date: {value!r}")
 
 
-# Checked, and its expiry hard-failed, before the Fedora 43 EOL gate below:
-# any RELEASE_MATRIX_TODAY at or past this key's 2029-03-27 expiry is also
-# past Fedora 43's 2026-12-02 gate, so without this ordering that gate's
-# message would hide the key's. docs/releasing.md promises the key message
-# (#346).
+# Checked, and its expiry hard-failed, before the Fedora EOL gates below: a
+# RELEASE_MATRIX_TODAY at or past this key's expiry can also be past a Fedora
+# release's gate, so without this ordering that gate's message would hide the
+# key's. docs/releasing.md promises the key message (#346).
 FINGERPRINT_PATTERN = re.compile(r"(?<![0-9A-F])[0-9A-F]{40}(?![0-9A-F])")
 apt_signing_key = matrix.get("apt_signing_key", {})
 signing_fingerprint = apt_signing_key.get("fingerprint")
@@ -136,16 +133,48 @@ require(
     "refresh the published keyring, and update the matrix",
 )
 
-require(matrix.get("fedora", {}).get("43_eol_gate") == "2026-12-02", "Fedora 43 EOL gate drifted")
-fedora_43_eol = date.fromisoformat(matrix["fedora"]["43_eol_gate"])
-require(today < fedora_43_eol, f"Fedora 43 reached its {fedora_43_eol.isoformat()} EOL gate; revise the matrix")
+# A `fedora.<release>_eol_gate` key is a hard date gate, the same one
+# test/fedora-lane-image.sh stops that release's lanes on. The release's
+# platform rows carry the date as `eol_gate` too, and every copy must agree.
+# No release carries a gate today: Fedora 43 was retired at its 2026-12-02 gate.
+fedora_section = matrix.get("fedora", {})
+fedora_release_rows = {}
+for row in matrix.get("platforms", []):
+    release_match = re.fullmatch(r"Fedora ([1-9][0-9]*)(?: .*)?", row.get("platform", ""))
+    if row.get("release_target") is True and release_match is not None:
+        fedora_release_rows.setdefault(release_match.group(1), []).append(row)
+eol_gates = {}
+for key, value in fedora_section.items():
+    if not key.endswith("_eol_gate"):
+        continue
+    gate_match = re.fullmatch(r"([1-9][0-9]*)_eol_gate", key)
+    require(gate_match is not None, f"fedora.{key} does not name a numbered Fedora release")
+    release = gate_match.group(1)
+    eol_gates[release] = iso_date(f"fedora.{key}", value)
+    require(
+        release in fedora_release_rows,
+        f"fedora.{key} gates Fedora {release}, which has no release-target platform row",
+    )
+for release, rows in fedora_release_rows.items():
+    for row in rows:
+        row_gate = row.get("eol_gate")
+        matrix_gate = fedora_section.get(f"{release}_eol_gate")
+        require(
+            row_gate == matrix_gate,
+            f"{row['id']} eol_gate {row_gate!r} disagrees with fedora.{release}_eol_gate {matrix_gate!r}",
+        )
+for release, eol in sorted(eol_gates.items()):
+    require(
+        today < eol,
+        f"Fedora {release} reached its {eol.isoformat()} EOL gate; retire its lanes and release-matrix rows",
+    )
 
 require(matrix.get("fedora", {}).get("branched") == "45", "Fedora 45 must remain a separate branched target")
 require(matrix.get("fedora", {}).get("rawhide_development_release") == "46", "Rawhide must identify Fedora 46 development")
 copr_channels = matrix.get("copr_channels", {})
 production_copr = copr_channels.get("production", {})
 staging_copr = copr_channels.get("staging", {})
-expected_copr_targets = {"fedora-43-x86_64", "fedora-44-x86_64", "fedora-45-x86_64"}
+expected_copr_targets = {"fedora-44-x86_64", "fedora-45-x86_64"}
 expected_experimental_chroots = {"fedora-rawhide-x86_64"}
 
 
@@ -1193,10 +1222,6 @@ require(
     "classify-changes.sh" in packaging_workflow,
     "packaging workflow does not derive its path filter from classify-changes.sh",
 )
-require(
-    platforms_by_id.get("fedora-43", {}).get("eol_gate") == matrix["fedora"]["43_eol_gate"],
-    "Fedora 43 platform row EOL gate disagrees with the matrix-wide gate",
-)
 
 for pkgbuild_name in ("PKGBUILD", "PKGBUILD-bin"):
     pkgbuild = (ROOT / "dist" / pkgbuild_name).read_text()
@@ -1314,8 +1339,8 @@ for phrase in (
     "0.2.0~alpha.1-1~deb13u1",
     "0.2.0-0.1.alpha.1",
     "0.2.0alpha1-1",
-    "Fedora 43",
-    "2026-12-02",
+    "Fedora 44",
+    "`fedora.<release>_eol_gate`",
     "Fedora 45 branched",
     "Fedora Rawhide (Fedora 46 development)",
     "optional experimental production COPR chroot",
@@ -1339,7 +1364,7 @@ for phrase in (
     "https://tysmith.me/facelock/apt/dists/trixie/Release",
     "https://tysmith.me/facelock/apt/dists/resolute/Release",
     "stable APT, stable AUR, or production COPR",
-    "required supported production COPR chroots are exactly Fedora 43, Fedora 44, and Fedora 45",
+    "required supported production COPR chroots are exactly Fedora 44 and Fedora 45",
     "Rawhide is the only optional allowed experimental production chroot",
     "Every Packit `copr_build` target must be an explicit member of the checked-in allowlist",
     "Mutable aliases such as `fedora-all`, `fedora-development`, and their architecture-suffixed forms are rejected",
@@ -1694,7 +1719,7 @@ for relative_path in (
     "website/index.html",
 ):
     content = install_docs[relative_path] if relative_path in install_docs else (ROOT / relative_path).read_text()
-    require("1.88+" in content, f"{relative_path} omits the Rust 1.88+ floor")
+    require("1.92+" in content, f"{relative_path} omits the Rust 1.92+ floor")
 for relative_path in compatibility_paths:
     require(
         "download-binaries" not in (ROOT / relative_path).read_text(),

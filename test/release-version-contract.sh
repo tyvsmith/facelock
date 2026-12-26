@@ -213,7 +213,7 @@ cat > "$packit_complex_fixture" <<'JSON'
     },
     {
       "project": "facelock",
-      "targets": ["fedora-43-x86_64", "fedora-44-x86_64", "fedora-45-x86_64"],
+      "targets": ["fedora-44-x86_64", "fedora-45-x86_64"],
       "owner": "tyvsmith",
       "trigger": "release",
       "job": "copr_build"
@@ -235,7 +235,6 @@ upstream_tag_template: "v{version}"
 jobs:
   # General YAML is valid to Packit but outside the guard's JSON-subset contract.
   - targets:
-      - fedora-43-x86_64
       - fedora-44-x86_64
       - fedora-45-x86_64
     owner: "tyvsmith"
@@ -804,17 +803,17 @@ valid_packit_staging_root="$tmp_root/packit-valid-staging"
 cp -R "$matrix_root" "$valid_packit_staging_root"
 replace_packit_staging_job \
     "$valid_packit_staging_root/.packit.yaml" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-45-x86_64","fedora-43-x86_64","fedora-44-x86_64"]}'
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-45-x86_64","fedora-44-x86_64"]}'
 RELEASE_MATRIX_VERSION=0.2.0 python3 "$valid_packit_staging_root/test/check-release-matrix.py" >/dev/null
 echo "release matrix Packit case: exact facelock-testing staging targets accepted"
 
 assert_extra_packit_job_rejected \
     "second facelock-testing staging job" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}'
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-44-x86_64","fedora-45-x86_64"]}'
 
 assert_extra_packit_job_rejected \
     "third copr_build job with allowlisted targets" \
-    '{"job":"copr_build","enable_net":true,"trigger":"ignore","owner":"tyvsmith","project":"facelock-scratch","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}'
+    '{"job":"copr_build","enable_net":true,"trigger":"ignore","owner":"tyvsmith","project":"facelock-scratch","targets":["fedora-44-x86_64","fedora-45-x86_64"]}'
 assert_extra_packit_job_rejected \
     "canonical Rawhide target outside production and staging" \
     '{"job":"copr_build","enable_net":true,"trigger":"release","owner":"other-owner","project":"facelock-scratch","targets":["fedora-rawhide"]}'
@@ -836,14 +835,14 @@ assert_extra_packit_job_rejected \
     '{"job":"copr_build","enable_net":true,"trigger":"release","owner":"other-owner","project":"facelock-scratch","targets":["fedora-rawhide-x86_64"]}'
 assert_staging_packit_job_rejected \
     "facelock-testing incomplete staging targets" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64"]}' \
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-44-x86_64"]}' \
     "Packit staging COPR targets drifted"
 assert_extra_packit_job_rejected \
     "duplicate targets outside production and staging" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","owner":"tyvsmith","project":"facelock-scratch","targets":["fedora-43-x86_64","fedora-43-x86_64"]}'
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","owner":"tyvsmith","project":"facelock-scratch","targets":["fedora-44-x86_64","fedora-44-x86_64"]}'
 assert_extra_packit_job_rejected \
     "invalid targets outside production and staging" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","owner":"tyvsmith","project":"facelock-scratch","targets":"fedora-43-x86_64"}'
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","owner":"tyvsmith","project":"facelock-scratch","targets":"fedora-44-x86_64"}'
 
 assert_matrix_mutation_rejected \
     "RPM authselect scriptlet dependency" \
@@ -1046,7 +1045,7 @@ echo "release matrix expiry case: retired state rejected at 0.2.0"
 assert_matrix_mutation_rejected \
     "production required supported chroot missing" \
     "dist/release-matrix.json" \
-    '/"required_supported_chroots"/,/]/s/        "fedora-43-x86_64",//'
+    '/"required_supported_chroots"/,/]/s/        "fedora-44-x86_64",//'
 assert_matrix_mutation_rejected \
     "production optional experimental chroot overlaps a supported chroot" \
     "dist/release-matrix.json" \
@@ -1150,8 +1149,8 @@ assert_matrix_mutation_rejected \
     "APT signing key fingerprint drifted from the apt_signing_key pin"
 
 # apt refuses an expired key's signature, so the pinned expiry is a hard date
-# gate exactly like the Fedora 43 EOL gate above, isolated to a date well
-# ahead of that gate so the two do not collide. The match target is read from
+# gate exactly like a Fedora EOL gate (below), isolated to a date well ahead of
+# the synthetic one those cases inject so the two do not collide. The match target is read from
 # the staged matrix, not hardcoded, and the acceptance fixture is cmp-guarded
 # so a sed that silently matched nothing cannot pass as a clean run.
 mutated_signing_expires=2026-09-10
@@ -1175,6 +1174,51 @@ RELEASE_MATRIX_TODAY="$mutated_signing_expires" assert_matrix_mutation_rejected 
     "s/\"expires\": \"${staged_signing_expires}\"/\"expires\": \"${mutated_signing_expires}\"/" \
     "expired ${mutated_signing_expires}"
 
+# Fedora EOL gates (`fedora.<release>_eol_gate`) stop the checker and the lane
+# resolver on the gate date. No release carries one today -- Fedora 43 was
+# retired at its gate -- so these cases inject a synthetic gate on Fedora 45,
+# whose single platform row keeps the injection to one key and one row field.
+synthetic_eol_gate=2027-06-01
+synthetic_eol_key="s/\"branched\": \"45\",/\"45_eol_gate\": \"${synthetic_eol_gate}\", \"branched\": \"45\",/"
+fedora_eol_root="$tmp_root/matrix-fedora-eol-gate"
+cp -R "$matrix_root" "$fedora_eol_root"
+sed -i -e "$synthetic_eol_key" \
+    -e "s/\"platform\": \"Fedora 45 branched\",/& \"eol_gate\": \"${synthetic_eol_gate}\",/" \
+    "$fedora_eol_root/dist/release-matrix.json"
+[ "$(grep -c "\"${synthetic_eol_gate}\"" "$fedora_eol_root/dist/release-matrix.json")" = 2 ] \
+    || fail "Fedora EOL gate fixture did not inject both the key and the row field"
+RELEASE_MATRIX_TODAY=2027-05-31 RELEASE_MATRIX_VERSION=0.2.0 \
+    python3 "$fedora_eol_root/test/check-release-matrix.py" >/dev/null
+RELEASE_MATRIX_TODAY=2027-05-31 bash "$fedora_eol_root/test/fedora-lane-image.sh" 45 >/dev/null
+echo "release matrix expiry case: Fedora EOL gate accepted the day before it"
+if checker_output=$(RELEASE_MATRIX_TODAY="$synthetic_eol_gate" RELEASE_MATRIX_VERSION=0.2.0 \
+    python3 "$fedora_eol_root/test/check-release-matrix.py" 2>&1); then
+    fail "release matrix checker accepted a Fedora release on its EOL gate date"
+fi
+case "$checker_output" in
+    *"Fedora 45 reached its ${synthetic_eol_gate} EOL gate"*) ;;
+    *) fail "release matrix checker rejected the EOL gate date for another reason: $checker_output" ;;
+esac
+if lane_output=$(RELEASE_MATRIX_TODAY="$synthetic_eol_gate" \
+    bash "$fedora_eol_root/test/fedora-lane-image.sh" 45 2>&1); then
+    fail "Fedora lane resolver accepted a release on its EOL gate date"
+fi
+case "$lane_output" in
+    *"Fedora 45 reached its ${synthetic_eol_gate} EOL gate"*) ;;
+    *) fail "Fedora lane resolver rejected the EOL gate date for another reason: $lane_output" ;;
+esac
+echo "release matrix expiry case: Fedora EOL gate rejected on its date"
+assert_matrix_mutation_rejected \
+    "Fedora EOL gate key without the platform row's eol_gate" \
+    "dist/release-matrix.json" \
+    "$synthetic_eol_key" \
+    "fedora-45 eol_gate None disagrees with fedora.45_eol_gate"
+assert_matrix_mutation_rejected \
+    "Fedora EOL gate left behind for a retired release" \
+    "dist/release-matrix.json" \
+    's/"branched": "45",/"43_eol_gate": "2026-12-02", "branched": "45",/' \
+    "gates Fedora 43, which has no release-target platform row"
+
 # Staging COPR publication (#236). The project is provisioned now, so the tree
 # carries the claimed shape: the switch true and the Packit job on the
 # pull-request trigger. The guards here are still config shape: the job that
@@ -1193,7 +1237,7 @@ assert_matrix_mutation_rejected \
 assert_matrix_mutation_rejected \
     "staging COPR required supported chroot missing" \
     "dist/release-matrix.json" \
-    '/"project": "facelock-testing"/,/"provisioned"/s/^        "fedora-43-x86_64",$//' \
+    '/"project": "facelock-testing"/,/"provisioned"/s/^        "fedora-44-x86_64",$//' \
     "staging COPR required supported chroots drifted"
 assert_matrix_mutation_rejected \
     "staging COPR granted an optional experimental chroot" \
@@ -1202,19 +1246,19 @@ assert_matrix_mutation_rejected \
     "staging COPR must not declare optional experimental chroots"
 assert_staging_packit_job_rejected \
     "Packit staging job deleted" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-retired","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}' \
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-retired","targets":["fedora-44-x86_64","fedora-45-x86_64"]}' \
     "Packit must define exactly one staging COPR job"
 assert_staging_packit_job_rejected \
     "Packit staging job made release-triggered" \
-    '{"job":"copr_build","enable_net":true,"trigger":"release","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}' \
+    '{"job":"copr_build","enable_net":true,"trigger":"release","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-44-x86_64","fedora-45-x86_64"]}' \
     "Packit staging COPR trigger"
 assert_staging_packit_job_rejected \
     "Packit staging job made automatic" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":false,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}' \
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":false,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-44-x86_64","fedora-45-x86_64"]}' \
     "Packit staging COPR job must stay manually triggered"
 assert_staging_packit_job_rejected \
     "Packit staging job owner drifted" \
-    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"packit","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}' \
+    '{"job":"copr_build","enable_net":true,"trigger":"pull_request","manual_trigger":true,"owner":"packit","project":"facelock-testing","targets":["fedora-44-x86_64","fedora-45-x86_64"]}' \
     "Packit staging COPR owner"
 # COPR takes network access per build and Packit sends the value, so the job key
 # is the one that decides -- the project toggle every other gate reads is only
@@ -1224,11 +1268,11 @@ assert_staging_packit_job_rejected \
 # false and an absent key is not a milder version of it.
 assert_staging_packit_job_rejected \
     "Packit staging job without enable_net" \
-    '{"job":"copr_build","trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}' \
+    '{"job":"copr_build","trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-44-x86_64","fedora-45-x86_64"]}' \
     "must declare enable_net: true"
 assert_staging_packit_job_rejected \
     "Packit staging job with enable_net disabled" \
-    '{"job":"copr_build","enable_net":false,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-43-x86_64","fedora-44-x86_64","fedora-45-x86_64"]}' \
+    '{"job":"copr_build","enable_net":false,"trigger":"pull_request","manual_trigger":true,"owner":"tyvsmith","project":"facelock-testing","targets":["fedora-44-x86_64","fedora-45-x86_64"]}' \
     "must declare enable_net: true"
 assert_matrix_mutation_rejected \
     "Packit jobs stripped of enable_net" \
@@ -1380,7 +1424,6 @@ cat > "$live_copr_supported_only" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1396,7 +1439,6 @@ cat > "$live_copr_supported_with_rawhide" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/",
     "fedora-rawhide-x86_64": "https://example.invalid/rawhide/"
@@ -1413,7 +1455,6 @@ cat > "$live_copr_missing_supported" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-rawhide-x86_64": "https://example.invalid/rawhide/"
   }
@@ -1429,7 +1470,6 @@ cat > "$live_copr_unknown_extra" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/",
     "fedora-rawhide-x86_64": "https://example.invalid/rawhide/",
@@ -1447,7 +1487,6 @@ cat > "$live_copr_wrong_project" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1488,7 +1527,6 @@ cat > "$live_copr_net_disabled" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1504,7 +1542,6 @@ cat > "$live_copr_forge_missing" <<'JSON'
     "github.com/someone-else/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1585,7 +1622,6 @@ cat > "$staging_copr_supported_only" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1601,7 +1637,6 @@ cat > "$staging_copr_missing_supported" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/"
   }
 }
@@ -1616,7 +1651,6 @@ cat > "$staging_copr_rawhide_extra" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/",
     "fedora-rawhide-x86_64": "https://example.invalid/rawhide/"
@@ -1633,7 +1667,6 @@ cat > "$staging_copr_wrong_project" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1705,7 +1738,6 @@ cat > "$staging_copr_net_disabled" <<'JSON'
     "github.com/tyvsmith/facelock"
   ],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1719,7 +1751,6 @@ cat > "$staging_copr_forge_missing" <<'JSON'
   "enable_net": true,
   "packit_forge_projects_allowed": [],
   "chroot_repos": {
-    "fedora-43-x86_64": "https://example.invalid/43/",
     "fedora-44-x86_64": "https://example.invalid/44/",
     "fedora-45-x86_64": "https://example.invalid/45/"
   }
@@ -1891,7 +1922,7 @@ served_case() {
     echo "release channel case: $context"
 }
 
-served_all_chroots=(fedora-43-x86_64 fedora-44-x86_64 fedora-45-x86_64 fedora-rawhide-x86_64)
+served_all_chroots=(fedora-44-x86_64 fedora-45-x86_64 fedora-rawhide-x86_64)
 # served_package_fixture <path> <project> <served EVR> <latest EVR> <latest state> <chroots...>
 served_package_fixture "$tmp_root/served-ok.json" facelock 0.9.9-1 0.9.9-1 succeeded "${served_all_chroots[@]}"
 # What Packit publishes when nothing pins the release: its default
@@ -1904,7 +1935,7 @@ served_package_fixture "$tmp_root/served-snapshot.json" facelock \
     "${served_all_chroots[@]}"
 served_package_fixture "$tmp_root/served-snapshot-staging.json" facelock-testing \
     0.9.9-1.20260904220135575676.v0.9.9 0.9.9-1.20260904220135575676.v0.9.9 succeeded \
-    fedora-43-x86_64 fedora-44-x86_64 fedora-45-x86_64
+    fedora-44-x86_64 fedora-45-x86_64
 served_package_fixture "$tmp_root/served-adjacent.json" facelock 0.9.9-11 0.9.9-11 succeeded \
     "${served_all_chroots[@]}"
 served_package_fixture "$tmp_root/served-stale.json" facelock 0.9.8-1 0.9.8-1 succeeded "${served_all_chroots[@]}"
@@ -1912,7 +1943,7 @@ served_package_fixture "$tmp_root/served-failed.json" facelock 0.9.8-1 0.9.9-1 f
 served_package_fixture "$tmp_root/served-running.json" facelock 0.9.8-1 0.9.9-1 running "${served_all_chroots[@]}"
 served_package_fixture "$tmp_root/served-skipped.json" facelock 0.9.8-1 0.9.9-1 skipped "${served_all_chroots[@]}"
 served_package_fixture "$tmp_root/served-partial.json" facelock 0.9.9-1 0.9.9-1 succeeded \
-    fedora-43-x86_64 fedora-44-x86_64
+    fedora-44-x86_64
 served_package_fixture "$tmp_root/served-other-project.json" facelock-testing 0.9.9-1 0.9.9-1 succeeded \
     "${served_all_chroots[@]}"
 # The channel still serves the expected EVR while an unrelated later build sits
@@ -1956,7 +1987,7 @@ served_staging_case() {
 }
 
 served_package_fixture "$tmp_root/served-adjacent-staging.json" facelock-testing 0.9.9-11 0.9.9-11 \
-    succeeded fedora-43-x86_64 fedora-44-x86_64 fedora-45-x86_64
+    succeeded fedora-44-x86_64 fedora-45-x86_64
 served_staging_case "Packit snapshot release suffix accepted on staging" \
     "$tmp_root/served-snapshot-staging.json" 0.9.9-1 0 "serves facelock-0.9.9-1.20260904220135575676.v0.9.9"
 served_staging_case "adjacent release number rejected on staging" \
@@ -1974,7 +2005,7 @@ served_case "running build of the expected EVR left to finish" \
 # submission and becomes the newest succeeded build; requiring every chroot of
 # it would call a healthy channel broken.
 served_case "partial rebuild on top of a complete build accepted" \
-    "$tmp_root/served-partial.json" 0.9.9-1 0 "newest build covered ['fedora-43-x86_64', 'fedora-44-x86_64']"
+    "$tmp_root/served-partial.json" 0.9.9-1 0 "newest build covered ['fedora-44-x86_64']"
 served_case "package answering for another project rejected" \
     "$tmp_root/served-other-project.json" 0.9.9-1 1 "package identity drifted"
 served_case "later unrelated build does not unseat the served EVR" \
@@ -2130,7 +2161,6 @@ cat > "$attestation_root/inputs.json" <<'JSON'
       "identity": "tyvsmith/facelock-testing",
       "served_evrs": {
         "fedora-45-x86_64": "0:0.2.0-0.1.alpha.1.fc45",
-        "fedora-43-x86_64": "0:0.2.0-0.1.alpha.1.fc43",
         "fedora-44-x86_64": "0:0.2.0-0.1.alpha.1.fc44"
       },
       "repository_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
@@ -2149,7 +2179,7 @@ cat > "$attestation_root/inputs.json" <<'JSON'
     }
   },
   "artifacts": {
-    "facelock-0.2.0-0.1.alpha.1.fc43.x86_64.rpm": {
+    "facelock-0.2.0-0.1.alpha.1.fc44.x86_64.rpm": {
       "channel": "staging-copr",
       "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
     },
@@ -2169,7 +2199,6 @@ cat > "$attestation_root/expect.json" <<'JSON'
     "staging-copr": {
       "identity": "tyvsmith/facelock-testing",
       "served_evrs": {
-        "fedora-43-x86_64": "0:0.2.0-0.1.alpha.1.fc43",
         "fedora-44-x86_64": "0:0.2.0-0.1.alpha.1.fc44",
         "fedora-45-x86_64": "0:0.2.0-0.1.alpha.1.fc45"
       },
@@ -2187,7 +2216,7 @@ cat > "$attestation_root/expect.json" <<'JSON'
     }
   },
   "artifacts": {
-    "facelock-0.2.0-0.1.alpha.1.fc43.x86_64.rpm": {
+    "facelock-0.2.0-0.1.alpha.1.fc44.x86_64.rpm": {
       "channel": "staging-copr",
       "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
     },
@@ -2246,7 +2275,7 @@ assert_attestation_rejected \
     "candidate commit drifted"
 assert_attestation_rejected \
     "served EVR mismatch" \
-    's/0:0.2.0-0.1.alpha.1.fc43/0:0.2.0-0.2.alpha.1.fc43/' \
+    's/0:0.2.0-0.1.alpha.1.fc44/0:0.2.0-0.2.alpha.1.fc44/' \
     "served EVR drifted"
 assert_attestation_rejected \
     "artifact digest mismatch" \
@@ -2897,7 +2926,7 @@ run_packaging_matrix >"$tmp_root/evidence-complete.log" 2>&1 ||
 validate_output=$(evidence_validate "$evidence_root/.packaging-matrix-verified" 2>&1) ||
     fail "release preflight refused the marker a complete matrix run wrote: $validate_output"
 case "$validate_output" in
-    *"9 lanes"*) ;;
+    *"7 lanes"*) ;;
     *) fail "validate accepted the marker without summarising it: $validate_output" ;;
 esac
 python3 - "$evidence_root/.packaging-matrix-verified" "$evidence_head" <<'PY'
@@ -2912,12 +2941,10 @@ assert marker["tree_clean"] is True
 assert marker["started_at"] and marker["finished_at"] and marker["started_at"] <= marker["finished_at"]
 expected = [
     "test-arch-pkg",
-    "test-copr-pkg-43",
     "test-copr-pkg-44",
     "test-copr-smoke-45",
     "test-deb-resolute-pkg",
     "test-deb-trixie-pkg",
-    "test-rpm-pkg-43",
     "test-rpm-pkg-44",
     "test-rpm-smoke-45",
 ]
@@ -2931,16 +2958,16 @@ for lane in lanes.values():
 assert lanes["test-deb-trixie-pkg"]["target"] == "debian-trixie"
 assert lanes["test-deb-trixie-pkg"]["channel"] == "apt"
 assert lanes["test-deb-resolute-pkg"]["target"] == "ubuntu-resolute"
-assert lanes["test-rpm-pkg-43"]["channel"] == "direct-rpm"
-assert lanes["test-rpm-pkg-43"]["build_origin"] == "host-binaries"
-assert lanes["test-rpm-pkg-43"]["runtime_policy"] == "bundled-ort"
+assert lanes["test-rpm-pkg-44"]["channel"] == "direct-rpm"
+assert lanes["test-rpm-pkg-44"]["build_origin"] == "host-binaries"
+assert lanes["test-rpm-pkg-44"]["runtime_policy"] == "bundled-ort"
 assert lanes["test-rpm-smoke-45"]["depth"] == "smoke"
 assert lanes["test-arch-pkg"]["channel"] == "aur"
 assert lanes["test-arch-pkg"]["runtime_policy"] == "system-ort"
 # #230: every declared Packit/COPR target carries its own record, built from
 # source in mock and run against Fedora's system ONNX Runtime. Same target as
 # the direct-RPM lane beside it, different channel, origin and runtime.
-for release in ("43", "44"):
+for release in ("44",):
     copr = lanes[f"test-copr-pkg-{release}"]
     assert copr["target"] == f"fedora-{release}", copr
     assert copr["channel"] == "copr", copr
@@ -2977,7 +3004,7 @@ trixie = records["test-deb-trixie-pkg"]
 # Three pkg-validate.sh skips plus the runner's own active-upgrade skip.
 assert trixie["models_present"] is False and trixie["status"] == "partial", trixie
 assert trixie["skip"] == trixie["allowed_skip"] == 4, trixie
-fedora = records["test-rpm-pkg-43"]
+fedora = records["test-rpm-pkg-44"]
 assert fedora["models_present"] is False and fedora["skip"] == fedora["allowed_skip"] == 3, fedora
 assert records["test-arch-pkg"]["status"] == "pass"
 PY
@@ -3000,7 +3027,7 @@ if run_packaging_matrix STUB_RPM_CONFIG_LIFECYCLE_FAIL=1 >"$tmp_root/evidence-la
 fi
 [ ! -e "$evidence_root/.packaging-matrix-verified" ] ||
     fail "the failed config-lifecycle run left a marker behind"
-python3 - "$evidence_root/.packaging-evidence/test-rpm-pkg-43.json" <<'PY'
+python3 - "$evidence_root/.packaging-evidence/test-rpm-pkg-44.json" <<'PY'
 import json
 import sys
 
@@ -3022,7 +3049,7 @@ grep -q 'rpm-config-lifecycle.sh' "$tmp_root/evidence-short-depth.log" ||
     fail "the short-depth run did not name the stage it could not run: $(cat "$tmp_root/evidence-short-depth.log")"
 grep -q "depth is 'partial'" "$tmp_root/evidence-short-depth.log" ||
     fail "the short-depth refusal did not name the depth: $(cat "$tmp_root/evidence-short-depth.log")"
-python3 - "$evidence_root/.packaging-evidence/test-copr-pkg-43.json" <<'DEPTH'
+python3 - "$evidence_root/.packaging-evidence/test-copr-pkg-44.json" <<'DEPTH'
 import json
 import sys
 
@@ -3100,7 +3127,7 @@ assert_evidence_refused "required lane set narrowed" \
 assert_evidence_refused "allowed skip" \
     'lanes["test-deb-trixie-pkg"].update(skip=1, allowed_skip=1)' "skip"
 assert_evidence_refused "mandatory skip" \
-    'lanes["test-rpm-pkg-43"].update(skip=1, mandatory_skip=1)' "mandatory_skip"
+    'lanes["test-rpm-pkg-44"].update(skip=1, mandatory_skip=1)' "mandatory_skip"
 assert_evidence_refused "models absent" \
     'lanes["test-deb-resolute-pkg"]["models_present"] = False' "models_present"
 assert_evidence_refused "partial status" \
@@ -3112,7 +3139,7 @@ assert_evidence_refused "lane that asserted nothing" \
 assert_evidence_refused "lane record from another commit" \
     'lanes["test-rpm-smoke-45"]["commit"] = "0" * 40' "commit"
 assert_evidence_refused "direct RPM record claiming another channel" \
-    'lanes["test-rpm-pkg-43"]["channel"] = "copr"' "channel"
+    'lanes["test-rpm-pkg-44"]["channel"] = "copr"' "channel"
 # #230's core refusal: the direct-RPM lanes prove a bundled-runtime package
 # built from host binaries, so their success can never stand in for the COPR
 # delivery path the release matrix declares for the same Fedora target.
@@ -3120,9 +3147,9 @@ assert_evidence_refused "direct RPM record offered as the COPR lane" \
     'marker["lanes"] = [lane for lane in marker["lanes"] if lane["name"] != "test-copr-pkg-44"] + [{**lanes["test-rpm-pkg-44"], "name": "test-copr-pkg-44"}]' \
     "channel"
 assert_evidence_refused "COPR record built from host binaries" \
-    'lanes["test-copr-pkg-43"]["build_origin"] = "host-binaries"' "build_origin"
+    'lanes["test-copr-pkg-44"]["build_origin"] = "host-binaries"' "build_origin"
 assert_evidence_refused "COPR record run against a bundled runtime" \
-    'lanes["test-copr-pkg-43"]["runtime_policy"] = "bundled-ort"' "runtime_policy"
+    'lanes["test-copr-pkg-44"]["runtime_policy"] = "bundled-ort"' "runtime_policy"
 assert_evidence_refused "missing COPR lane record" \
     'marker["lanes"] = [lane for lane in marker["lanes"] if lane["name"] != "test-copr-smoke-45"]' \
     "test-copr-smoke-45"

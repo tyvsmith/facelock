@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.92, which the ONNX Runtime
+  bindings already required. Debian trixie-backports, Ubuntu 26.04, and
+  Fedora toolchains all meet it
+
+### Removed
+
+- Drop Fedora 43, which reached end of life, from the supported release
+  matrix, Packit and COPR targets, and the Fedora package lanes. Fedora 44 and
+  45 remain supported
+
+### Security
+
+- Update the bundled SQLite (rusqlite 0.44) and the serde_json, url, rustix,
+  and quinn dependencies to versions without known advisories
+
 ## [0.3.0] - 2026-10-27
 
 ### Changed

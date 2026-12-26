@@ -275,25 +275,23 @@ APT configuration, Packit targets, and this table are checked against it.
 |----------|--------------|-----------------|---------|--------------|----------------|-----------------|
 | Debian 13 trixie | amd64 | one `facelock` package; TPM required; staged APT/direct deb | bundled ORT 1.20.1 | supported | yes | full |
 | Ubuntu 26.04 LTS | amd64 | one `facelock` package; TPM required; staged APT/direct deb | bundled ORT 1.20.1 | supported | yes | full |
-| Fedora 43 | x86_64 | staging COPR | system ORT | supported | yes | full through the 2026-12-02 EOL gate |
 | Fedora 44 | x86_64 | staging COPR | system ORT | supported | yes | full |
 | Fedora 45 branched | x86_64 | staging COPR | system ORT | supported | yes | required build/runtime smoke |
 | Fedora Rawhide (Fedora 46 development) | x86_64 | optional experimental production COPR chroot | system ORT | experimental | no | best-effort pinned Track D smoke only |
 | Fedora 44 | x86_64 | direct RPM | bundled ORT 1.20.1 | supported | yes | full |
 | Arch Linux Archive snapshot 2026-08-18 | x86_64 | PKGBUILD and binary recipe | system ORT | supported | yes | full |
 
-Production COPR requires Fedora 43, Fedora 44, and Fedora 45. Rawhide is the
+Production COPR requires Fedora 44 and Fedora 45. Rawhide is the
 only optional allowed experimental production chroot, so it may be present or
 absent; missing any required chroot or enabling any unknown extra fails closed.
 Every Packit `copr_build` target must be an explicit member of the checked-in
-allowlist: `fedora-43-x86_64`, `fedora-44-x86_64`, or
-`fedora-45-x86_64`. Mutable aliases such as `fedora-all`,
+allowlist: `fedora-44-x86_64` or `fedora-45-x86_64`. Mutable aliases such as `fedora-all`,
 `fedora-development`, and their architecture-suffixed forms are rejected, as
 is any other undeclared target. Rawhide is not a release target and is not a
 Packit staging or production release target. Both `fedora-rawhide` and
 `fedora-rawhide-x86_64` fail validation, and no alpha may publish to Rawhide.
 
-Fedora 43 and Fedora 44 carry the full lifecycle. Fedora 45 carries required
+Fedora 44 carries the full lifecycle. Fedora 45 carries required
 build/runtime smoke. Rawhide remains best-effort pinned Track D smoke only; a
 Rawhide-only failure is not alpha-blocking, and Rawhide cannot supply lifecycle,
 artifact, upgrade, rollback, served-version, or availability evidence.
@@ -325,7 +323,7 @@ just test-rpm-lanes      # every declared Fedora target at its declared depth
 just test-rpm-authselect # Fedora — retired-profile upgrade guard lifecycle
 just test-packit-config  # Packit config schema — real `packit` in a pinned Fedora container
 just test-copr           # COPR-equivalent build only — Packit SRPM + mock from-source rebuild (slow)
-just test-copr-pkg 43    # the same rebuild, then install it and run the booted lifecycle
+just test-copr-pkg 44    # the same rebuild, then install it and run the booted lifecycle
 just test-copr-lanes     # every Packit/COPR target rebuilt from source at its declared depth
 
 # Interactive (requires camera)
@@ -348,18 +346,18 @@ host — run `facelock setup` to download models, then enroll and test.
 
 #### Fedora lanes
 
-Every Fedora recipe takes a release — `just test-rpm-pkg 43`, `just test-copr 45`
+Every Fedora recipe takes a release — `just test-rpm-pkg 45`, `just test-copr 45`
 — and defaults to 44. `just test-rpm-lanes` runs each declared release target at
 the lifecycle depth `dist/release-matrix.json` gives it: full lifecycle for
-Fedora 43 and 44, build plus runtime smoke for branched Fedora 45. Rawhide is
-optional and experimental, has no lane, and can never stand in for a Fedora 43,
-44, or 45 result.
+Fedora 44, build plus runtime smoke for branched Fedora 45. Rawhide is
+optional and experimental, has no lane, and can never stand in for a Fedora 44
+or 45 result.
 
 Each Fedora target needs two lanes, not one. `test-rpm-lanes` proves the direct
 `.rpm`: host-built binaries, bundled ONNX Runtime. That is not the delivery
 path the matrix declares for Fedora, which is Packit publishing to COPR against
 Fedora's system ONNX Runtime. `just test-copr-lanes` proves that one at the
-same declared depths — `test-copr-pkg 43`, `test-copr-pkg 44`,
+same declared depths — `test-copr-pkg 44` and
 `test-copr-smoke 45`. Each rebuilds the package from source in a mock chroot
 (the `test-copr` half), exports the RPM it built, installs it with `dnf` so the
 package's own `Requires: onnxruntime` resolves, and boots it for the same
@@ -375,16 +373,17 @@ path (`target/copr-lane/facelock.rpm`). Never run two at once.
 `test/fedora-lane-image.sh` resolves each lane's digest-pinned base image from
 the matrix, so no Containerfile carries its own Fedora digest. It refuses a
 release the matrix does not declare and refuses one that has reached its EOL
-gate: Fedora 43 goes EOL on 2026-12-02, and from that date the Fedora 43 lane
-stops with a message instead of quietly testing an unmaintained release. Set
-`RELEASE_MATRIX_TODAY` to rehearse that date, the same override
-`test/check-release-matrix.py` reads. Retiring the lane means retiring its
-matrix rows, and moving the date is a deliberate matrix edit.
+gate: from a release's gate date its lanes stop with a message instead of
+quietly testing an unmaintained release, and `test/check-release-matrix.py`
+fails the matrix the same day. Set `RELEASE_MATRIX_TODAY` to rehearse that
+date; both read the override. Retiring the lane means retiring its matrix rows,
+and moving the date is a deliberate matrix edit.
 
-Fedora 43 is the only release carrying a gate today. The lookup is generic on
-`fedora.<release>_eol_gate`, so adding a `44_eol_gate` or `45_eol_gate` key
-gates those lanes immediately; until one exists, 44 and 45 run past their own
-end of life without complaint.
+The gate is `fedora.<release>_eol_gate`, an ISO date the release's platform
+rows repeat as `eol_gate`; the checker requires every copy to agree. Fedora 43
+was retired at its 2026-12-02 gate, and no release carries a gate today, so
+adding a `44_eol_gate` or `45_eol_gate` key gates those lanes immediately;
+until one exists, 44 and 45 run past their own end of life without complaint.
 
 `just test-rpm-lanes` runs each release through the recipe its matrix
 `lifecycle_depth` names, and `test/check-release-matrix.py` requires that exact
@@ -566,7 +565,7 @@ release commit is a version bump nobody has built a package from yet.
 `APT_GPG_PASSPHRASE` are configured in GitHub secrets (via `gh`). COPR needs no
 secret — it is driven by Packit. Preflight and CI also read the public
 production COPR API and require its enabled chroots to equal the checked-in
-authority: Fedora 43/44/45 are required and Rawhide is the only optional
+authority: Fedora 44/45 are required and Rawhide is the only optional
 experimental chroot. Rawhide may be present or absent; a missing required
 chroot or any unknown extra is release-blocking drift. Preflight goes one step
 further than CI and asks what production COPR actually serves: the EVR of the
@@ -671,8 +670,8 @@ at `trigger: ignore`, which makes an alpha-tagged config structurally incapable
 of selecting a release-triggered production project. `just release-preflight`
 rejects a production release job for a prerelease and rejects its absence for a
 stable, so the trigger moves with the version instead of drifting away from it.
-The deliberate stable restoration targets `fedora-43-x86_64`,
-`fedora-44-x86_64`, and the separate `fedora-45-x86_64` branched target.
+The deliberate stable restoration targets `fedora-44-x86_64` and the separate
+`fedora-45-x86_64` branched target.
 Rawhide is Fedora 46 development in this matrix, not an alias for Fedora 45,
 and not a staging or production Packit target. A configuration that targets
 Rawhide for release fails the matrix check.
@@ -696,8 +695,8 @@ crate feature `api-20` keeps the binary compatible with Fedora's runtime.)
 
 1. Create a Fedora Account at https://accounts.fedoraproject.org
 2. Log in to COPR at https://copr.fedorainfracloud.org and ensure the
-   `tyvsmith/facelock` project exists with the `fedora-43-x86_64`,
-   `fedora-44-x86_64`, and `fedora-45-x86_64` chroots enabled. The optional
+   `tyvsmith/facelock` project exists with the `fedora-44-x86_64` and
+   `fedora-45-x86_64` chroots enabled. The optional
    `fedora-rawhide-x86_64` experimental chroot may be enabled or absent; no
    other chroot is allowed (Settings → Chroots).
 3. Install the **Packit-as-a-Service** GitHub App on the repository:
@@ -841,14 +840,14 @@ an option:
 git checkout vX.Y.Z
 packit srpm --no-update-release
 copr-cli build tyvsmith/facelock facelock-X.Y.Z-1.*.src.rpm \
-    -r fedora-43-x86_64 -r fedora-44-x86_64 -r fedora-45-x86_64
+    -r fedora-44-x86_64 -r fedora-45-x86_64
 ```
 
 `--no-update-release` is not optional. The Packit CLI reads package-level
 config, not a job's, so it would otherwise apply the snapshot suffix the
 production job pins off and hand production an EVR its own gate refuses.
 `packit build in-copr` has no equivalent flag, which is why the recovery goes
-through `copr-cli` with an SRPM built locally. Name the three supported chroots:
+through `copr-cli` with an SRPM built locally. Name the two supported chroots:
 `copr-cli build` with no `-r` builds every chroot the project has enabled, which
 picks up the optional Rawhide one. This path needs a COPR API token in
 `~/.config/copr`, which the Packit CLI did not.
@@ -891,8 +890,8 @@ nothing else.
 
 ##### Staging COPR (`tyvsmith/facelock-testing`)
 
-The project exists, with exactly the `fedora-43-x86_64`, `fedora-44-x86_64`,
-and `fedora-45-x86_64` chroots, internet access during builds enabled, and
+The project exists, with exactly the `fedora-44-x86_64` and `fedora-45-x86_64`
+chroots, internet access during builds enabled, and
 `github.com/tyvsmith/facelock` on its Packit forge allowlist. Those three
 properties are contract-checked on every pull request, not just described here:
 `test/check-live-release-channels.py` reads all of them off the project response
@@ -934,7 +933,7 @@ someone confirmed the project really exists. The live comparison above is what
 holds the claim honest from here.
 
 Staging tolerates no optional experimental chroot. Production accepts Rawhide's
-presence or absence; in staging any chroot beyond the supported three is drift.
+presence or absence; in staging any chroot beyond the supported two is drift.
 
 ##### Pre-tag attestation
 

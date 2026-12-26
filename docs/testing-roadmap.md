@@ -66,7 +66,7 @@ case it actually exercised.
 v0.2.0 is the latest published stable release, with direct package artifacts.
 Prereleases do not enter stable APT, AUR, or production COPR. The AUR entries,
 both APT suites, and the production COPR all serve 0.2.0; Fedora staging is a
-candidate channel. The exact supported release matrix is Fedora 43/44/45,
+candidate channel. The exact supported release matrix is Fedora 44/45,
 Debian 13, and Ubuntu 26.04, not RHEL.
 
 A stable release is expected to carry two suite-specific `.deb` artifacts for

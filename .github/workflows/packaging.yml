@@ -131,7 +131,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.release_binaries == 'true'
     timeout-minutes: 60
-    container: docker.io/library/archlinux:base-devel@sha256:061679925e5d5028f2df9395d441ce6c4b9accf0157ff3486c06b6962e014ef1
+    container: docker.io/library/archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a
     steps:
       - name: Install system dependencies
         run: |
@@ -160,7 +160,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Cache cargo registry and build
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # Through the recipe, so the Fedora lanes stage what a local run stages.
       - name: Build release binaries
@@ -195,9 +195,6 @@ jobs:
       # silently or be forgotten.
       matrix:
         include:
-          - release: "43"
-            depth: Package Lifecycle
-            recipe: test-rpm-pkg 43
           - release: "44"
             depth: Package Lifecycle
             recipe: test-rpm-pkg 44
@@ -270,9 +267,6 @@ jobs:
       # disagree.
       matrix:
         include:
-          - release: "43"
-            depth: Package Lifecycle
-            recipe: test-copr-pkg 43
           - release: "44"
             depth: Package Lifecycle
             recipe: test-copr-pkg 44

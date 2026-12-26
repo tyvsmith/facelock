@@ -34,8 +34,8 @@ RUN dpkg-query -W -f='${Package} ${Version}\n' cargo rustc && \
     cargo --version && \
     rustc --version && \
     dpkg-query -S "$(command -v cargo)" "$(command -v rustc)" && \
-    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' cargo)" ge 1.88 && \
-    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' rustc)" ge 1.88 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' cargo)" ge 1.92 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' rustc)" ge 1.92 && \
     dpkg-checkbuilddeps
 
 RUN ort_source_url="$(scripts/prepare-ort-bundle.sh source-url)" && \
