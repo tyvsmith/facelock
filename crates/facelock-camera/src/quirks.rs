@@ -337,42 +337,35 @@ fn video_dev_name(device_path: &str) -> Option<String> {
 }
 
 fn resolve_video_dev_name_under(device_path: &Path, dev_root: &Path) -> Option<String> {
-    // Reject non-absolute or outside-`dev_root` inputs up front (even before
-    // checking whether the path exists on disk).
+    // Reject non-absolute or outside-`dev_root` inputs up front, before
+    // touching the filesystem.
     let raw_rel = device_path.strip_prefix(dev_root).ok()?;
 
-    // Canonicalize when the node/symlink exists on disk so `/dev/v4l/by-path/...`
-    // and `/dev/v4l/by-id/...` resolve to `/dev/videoN` before sysfs lookup.
-    // Canonicalize `dev_root` too (e.g. `/var` -> `/private/var` in temp-dir
-    // tests) and require the resolved target to stay directly inside `dev_root`.
+    // When the node or symlink exists, canonicalize so `/dev/v4l/by-path/...`
+    // and `/dev/v4l/by-id/...` resolve to `/dev/videoN` before the sysfs
+    // lookup. Canonicalize `dev_root` too, in case it is itself behind a
+    // symlink, and require the target to sit directly inside it.
     if let (Ok(resolved), Ok(canon_root)) = (
         std::fs::canonicalize(device_path),
         std::fs::canonicalize(dev_root),
     ) {
-        let rel = resolved.strip_prefix(&canon_root).ok()?;
-        let mut comps = rel.components();
-        let std::path::Component::Normal(leaf) = comps.next()? else {
-            return None;
-        };
-        let leaf = leaf.to_str()?;
-        if comps.next().is_none() && !leaf.is_empty() {
-            return Some(leaf.to_string());
-        }
-        return None;
+        return single_leaf(resolved.strip_prefix(&canon_root).ok()?);
     }
 
-    // Nonexistent path fallback (e.g. unit tests passing `/dev/nonexistent_test_video`):
-    // only accept a direct single normal component child of `dev_root`.
-    let mut comps = raw_rel.components();
+    // The node does not exist (unplugged between detection and this lookup,
+    // or a test path). Keep the pre-canonicalization behavior for a direct
+    // `/dev/videoN` child and reject anything nested.
+    single_leaf(raw_rel)
+}
+
+/// `Some(name)` when `rel` is exactly one normal path component.
+fn single_leaf(rel: &Path) -> Option<String> {
+    let mut comps = rel.components();
     let std::path::Component::Normal(leaf) = comps.next()? else {
         return None;
     };
     let leaf = leaf.to_str()?;
-    if comps.next().is_none() && !leaf.is_empty() {
-        Some(leaf.to_string())
-    } else {
-        None
-    }
+    (comps.next().is_none() && !leaf.is_empty()).then(|| leaf.to_string())
 }
 
 /// Read the [`PlatformIdentity`] of `/dev/videoN` (or a `/dev/v4l/...` symlink

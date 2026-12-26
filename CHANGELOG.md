@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `device.path` set to a `/dev/v4l/by-path/...` or `/dev/v4l/by-id/...`
+  symlink now resolves to the video node before the sysfs lookup, so USB
+  VID:PID quirk matching, platform identity and device coupling work with
+  stable device paths instead of silently matching nothing
+
 ### Changed
 
 - Raise the minimum supported Rust version to 1.92, which the ONNX Runtime
