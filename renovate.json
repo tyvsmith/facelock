@@ -19,6 +19,13 @@
       "matchDepNames": ["rust"],
       "matchDepTypes": ["uses-with"],
       "enabled": false
+    },
+    {
+      "description": "Release-build images in release.yml must match dist/release-matrix.json, BUILD_IMAGE and the justfile ordering matrix, which test-release-matrix checks; bump them by hand together.",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/release.yml"],
+      "matchDatasources": ["docker"],
+      "enabled": false
     }
   ]
 }

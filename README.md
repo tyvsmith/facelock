@@ -60,9 +60,9 @@ Bookworm, Noble, and Ubuntu 25.x have no suite.
 
 ### Fedora (COPR)
 
-The supported COPR targets are Fedora 43, 44, and 45. The production COPR
-served 0.2.0-1 on all three when checked on 2026-09-06; the older 0.1.3 build
-stays in the repository, and `dnf` resolves to 0.2.0. The staging COPR is a
+The supported COPR targets are Fedora 44 and 45. The production COPR
+served 0.2.0-1 on Fedora 43, 44, and 45 when checked on 2026-09-06; the
+older 0.1.3 build stays in the repository, and `dnf` resolves to 0.2.0. The staging COPR is a
 candidate channel, not a stable installation source. RHEL is not in the
 supported matrix.
 

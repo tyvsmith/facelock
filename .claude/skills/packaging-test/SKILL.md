@@ -93,11 +93,11 @@ a change that reaches stored state.
 
 ## Which Fedora
 
-Every Fedora recipe takes a release and defaults to 44 — `just test-rpm-pkg 43`,
-`just test-copr 45`. `dist/release-matrix.json` declares 43, 44 and 45, so one
+Every Fedora recipe takes a release and defaults to 44 — `just test-rpm-pkg 45`,
+`just test-copr 45`. `dist/release-matrix.json` declares 44 and 45, so one
 Fedora run is not the whole story: use `just test-rpm-lanes` when a change could
 behave differently across releases (dnf/rpm behavior, scriptlets, dependency
-resolution, systemd or SELinux versions). It runs 43 and 44 at full lifecycle
+resolution, systemd or SELinux versions). It runs 44 at full lifecycle
 depth and branched 45 at build plus runtime smoke, which is the depth the matrix
 gives each one.
 
@@ -110,9 +110,10 @@ for the same validation. The release gate requires both, and the evidence
 validator refuses a direct-RPM record offered as a COPR target's evidence.
 
 Never add a Rawhide lane. Rawhide is optional and experimental in the matrix and
-cannot substitute for a Fedora 43, 44 or 45 result. Lane images come from the
+cannot substitute for a Fedora 44 or 45 result. Lane images come from the
 matrix through `test/fedora-lane-image.sh`, which also refuses a release past its
-EOL gate — Fedora 43 stops on 2026-12-02.
+`fedora.<release>_eol_gate` date. No release carries a gate today; Fedora 43 was
+retired at its 2026-12-02 gate.
 
 ## The `-pkg` recipes are the real ones
 

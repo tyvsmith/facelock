@@ -5,8 +5,8 @@ Maintainer: Ty Smith <ty@tysmith.me>
 Rules-Requires-Root: no
 Build-Depends:
  debhelper-compat (= 13),
- cargo (>= 1.88),
- rustc (>= 1.88),
+ cargo (>= 1.92),
+ rustc (>= 1.92),
  clang,
  gettext,
  pkg-config,

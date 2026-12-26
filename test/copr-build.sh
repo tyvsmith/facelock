@@ -23,7 +23,7 @@ section() { echo; echo "==== $* ===="; }
 # dist/release-matrix.json is the authority for which chroots are staging
 # targets. Refusing anything outside it keeps a lane from silently building
 # against Rawhide, which the matrix marks optional/experimental and which may
-# never stand in for a Fedora 43, 44, or 45 result.
+# never stand in for a Fedora 44 or 45 result.
 if ! python3 - "$CHROOT" <<'PY'
 import json
 import sys

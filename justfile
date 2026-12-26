@@ -1357,8 +1357,8 @@ test-rpm release="44": (_fedora-lane-image release) _require-release-binaries
 
 # The upgrade fixture is the released v0.1.4 fc44 RPM, the only build of the
 # retired-profile package that exists. Releases other than 44 are unproven here:
-# an fc44 artifact can fail to install on an older Fedora over a newer glibc or
-# library requirement, and no lane has run 43 or 45 through this recipe.
+# an fc44 artifact can fail to install over a different glibc or library
+# requirement, and no lane has run 45 through this recipe.
 
 # Static and booted, model-free Fedora authselect retirement lifecycle
 test-rpm-authselect release="44": (_fedora-lane-image release)
@@ -1435,7 +1435,7 @@ test-rpm-pkg release="44": (_fedora-lane-image release) (_require-models "1") _r
 
 # dist/release-matrix.json gives Fedora 45 a lifecycle depth of build/runtime
 # smoke, so this deliberately stops short of the full lifecycle gate and never
-# substitutes for a Fedora 43 or 44 result.
+# substitutes for a Fedora 44 result.
 
 # Branched-release lane — build the package, then boot it for a runtime smoke
 test-rpm-smoke release="45": (_fedora-lane-image release) _require-release-binaries
@@ -1447,10 +1447,10 @@ test-rpm-smoke release="45": (_fedora-lane-image release) _require-release-binar
     PACKAGING_LANE='test-rpm-smoke-{{ release }} target=fedora-{{ release }} channel=direct-rpm build_origin=host-binaries runtime_policy=bundled-ort depth=smoke' \
         bash test/run-rpm-smoke-systemd.sh facelock-rpm-smoke-f{{ release }}
 
-# Full lifecycle for 43 and 44, build plus runtime smoke for branched 45.
+# Full lifecycle for 44, build plus runtime smoke for branched 45.
 
 # Every declared Fedora release target at its declared lifecycle depth
-test-rpm-lanes: (test-rpm-pkg "43") (test-rpm-pkg "44") (test-rpm-smoke "45")
+test-rpm-lanes: (test-rpm-pkg "44") (test-rpm-smoke "45")
 
 # Released-predecessor upgrade lanes (#231) — container-free half, runs anywhere
 test-upgrade-predecessor-contract:
@@ -1545,7 +1545,7 @@ test-copr-smoke release="45": (_copr-mock-rpm release)
         bash test/run-rpm-smoke-systemd.sh facelock-copr-smoke-f{{ release }}
 
 # Every Packit/COPR release target rebuilt from source at its declared depth
-test-copr-lanes: (test-copr-pkg "43") (test-copr-pkg "44") (test-copr-smoke "45")
+test-copr-lanes: (test-copr-pkg "44") (test-copr-smoke "45")
 
 # Dev shell — interactive .deb container with host models for fast iteration (requires camera)
 test-deb-dev-shell:
