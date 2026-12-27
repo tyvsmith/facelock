@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `device.path` set to a `/dev/v4l/by-path/...` or `/dev/v4l/by-id/...`
+  symlink now resolves to the video node before the sysfs lookup, so USB
+  VID:PID quirk matching, platform identity and device coupling work with
+  stable device paths instead of silently matching nothing
 - A quirk whose emitter keys cannot work, such as a full UUID in
   `emitter_xu_guid` (only its first segment is read, as the hex unit ID), now
   logs a warning when the quirks load instead of being skipped silently

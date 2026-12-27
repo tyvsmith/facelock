@@ -14,7 +14,7 @@ Camera settings.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `path` | string (optional) | Auto-detect | Camera device path (e.g., `/dev/video2`). When omitted, Facelock auto-detects the best available camera, preferring IR over RGB. |
+| `path` | string (optional) | Auto-detect | Camera device path (e.g., `/dev/video2`). Stable `/dev/v4l/by-path/...` and `/dev/v4l/by-id/...` symlinks are accepted. When omitted, Facelock auto-detects the best available camera, preferring IR over RGB. |
 | `max_height` | u32 | `480` | Maximum frame height in pixels. Frames taller than this are downscaled to improve processing speed. |
 | `rotation` | u16 | `0` | Rotate captured frames. Values: `0`, `90`, `180`, `270`. Useful for cameras mounted sideways. |
 | `warmup_frames` | u32 | `2` | Frames to discard immediately after opening the camera to let exposure and gain stabilize. Device quirks may override this. On a Y16 stream with no `y16_bit_depth` quirk, the non-auth calibration burst (at least 8 frames, or this value if larger) is the warmup: a cold open discards the larger of the two, not their sum, and a burst cut short by its 1 s budget still discards up to this value. |
